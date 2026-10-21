@@ -1,7 +1,7 @@
 name: Run Tests
 
 on:
-  # Triggers on pushes to main
+  # Triggers on `git push` to main
   push:
     branches: [main]
 

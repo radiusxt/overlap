@@ -13,6 +13,7 @@ import {
   MOCK_PRICES,
   mockQuote
 } from "@/tests/fixtures";
+import { PortfolioProps, Row } from "@/types";
 import { sql } from "@/utils/postgres";
 
 // Mock Yahoo Finance
@@ -21,23 +22,6 @@ vi.mock("yahoo-finance2", () => ({
     return { quote: vi.fn(mockQuote) };
   }),
 }));
-
-interface HoldingsProps {
-  portfolio: Position[],
-  prices: Record<string, number>,
-  holdings: Row[],
-  n?: number
-}
-
-interface Row {
-  etf_ticker: string;
-  holding_ticker: string;
-  holding_name: string;
-  sector: string;
-  country: string;
-  currency: string;
-  weight: number;
-}
 
 const TICKERS = ["IHVV.AX", "IVV.AX", "NDQ.AX", "VAS.AX"];
 let holdings: Row[];
@@ -63,9 +47,9 @@ beforeAll(async () => {
 }, 30_000);
 
 // Independent reference implementation for getting top n holdings
-function getExpectedTopHoldings({ portfolio, prices, holdings, n = 10 }: HoldingsProps) {
+function getExpectedTopHoldings({ portfolio, prices, holdings, n = 10 }: PortfolioProps) {
   const values = portfolio.map((position) =>
-    position.shares * prices[position.ticker]
+    position.shares * position.shares * prices.get(position.ticker)!
   );
   const totalValue = values.reduce((sum, value) => sum + value, 0);
 
@@ -104,8 +88,7 @@ function buildRequest(portfolio: Position[]): Request {
   });
 }
 
-// Tests
-
+// Integration Tests
 describe("Integration tests for POST /api/portfolio", () => {
   it.each([
     ["Portfolio 1", MOCK_PORTFOLIOS.p1],
@@ -120,7 +103,7 @@ describe("Integration tests for POST /api/portfolio", () => {
 
     const expected = getExpectedTopHoldings({ 
       portfolio, 
-      prices: MOCK_PRICES, 
+      prices: new Map(Object.entries(MOCK_PRICES)),
       holdings: holdings 
     });
 

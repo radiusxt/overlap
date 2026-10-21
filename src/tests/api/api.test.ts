@@ -6,6 +6,7 @@ const row = (holding_ticker: string, weight: number, etf_ticker = "A") => ({
   sector: "S", country: "C", currency: "AUD", weight,
 });
 
+// Tests
 describe("getTopHoldings", () => {
   const rows = [row("X", 5), row("Y", 4), row("Z", 3)];
 

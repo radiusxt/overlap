@@ -57,14 +57,12 @@ function assertTopHoldings(actual: any[], expected: ExpectedHolding[]) {
   });
 }
 
-// Tests
-
 beforeEach(() => {
   quote.mockReset();
   quote.mockImplementation(mockQuote);
 });
 
-// Input Validation
+// Input Validation Tests
 describe("Input validation", () => {
   it("rejects a body that isn't valid JSON", async () => {
     const response = await POST(
@@ -114,7 +112,7 @@ describe("Input validation", () => {
   });
 });
 
-// YF & DB Failure Testing
+// YF & DB Failure Tests
 describe("Pricing failures", () => {
   it.each([
     ["no quote at all", []],
@@ -149,6 +147,7 @@ describe("Pricing failures", () => {
   });
 });
 
+// Portfolio Tests
 describe("Unit tests for POST /api/portfolio", () => {
   // The result should match the ETF's underlying exactly
   it("Portfolio 1", async () => {

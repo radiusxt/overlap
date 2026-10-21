@@ -90,10 +90,7 @@ export function getTopHoldings(contributions: Row[], n = 10) {
 
 // Rescale each ETF holding row so its `weight` is its share of the whole portfolio
 export function getContributions({ portfolio, prices, holdings }: PortfolioProps): Row[] {
-  const values = new Map(
-    portfolio.map(p => [p.ticker, p.shares * prices.get(p.ticker)!])
-  );
-
+  const values = new Map(portfolio.map(p => [p.ticker, p.shares * prices.get(p.ticker)!]));
   const totalValue = [...values.values()].reduce((sum, v) => sum + v, 0);
 
   if (totalValue === 0) {
