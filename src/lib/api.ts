@@ -1,8 +1,10 @@
-import { PortfolioProps, Holding, Position, Row } from "@/types";
+import { Holding, PortfolioProps, Position, Row } from "@/types";
 import { sql } from "@/utils/postgres";
 import YahooFinance from "yahoo-finance2";
 
-// Validate raw request JSON and normalise it into a clean portfolio
+/* Utility Functions */
+
+// Validate raw request JSON and normalise it
 export function parse(input: unknown): Position[] {
   if (!Array.isArray(input) || input.length === 0) {
     throw new Error(`Portfolio must be an array.`);
@@ -11,7 +13,8 @@ export function parse(input: unknown): Position[] {
   const sharesByTicker = new Map<string, number>();
 
   for (const p of input) {
-    const ticker = typeof p?.ticker === "string" ? p.ticker.trim().toUpperCase() : "";
+    const ticker = typeof p?.ticker === "string"
+      ? p.ticker.trim().toUpperCase() : "";
 
     if (!ticker || !Number.isFinite(p.shares) || p.shares <= 0) {
       throw new Error(`Invalid position: ${JSON.stringify(p)}`);
@@ -31,7 +34,8 @@ export async function loadPortfolio(portfolio: Position[]): Promise<PortfolioPro
 
   const [holdings, quotes] = await Promise.all([
     sql<Row[]>`
-      SELECT etf_ticker, holding_ticker, holding_name, sector, country, currency, weight
+      SELECT etf_ticker, holding_ticker, holding_name,
+        sector, country, currency, weight
       FROM etf_holdings
       WHERE etf_ticker = ANY(${tickers})
     `,
@@ -49,9 +53,9 @@ export async function loadPortfolio(portfolio: Position[]): Promise<PortfolioPro
     `);
   }
 
-  for (const q of quotes) {
-    if (q.regularMarketPrice) {
-      prices.set(q.symbol, q.regularMarketPrice);
+  for (const quote of quotes) {
+    if (quote.regularMarketPrice) {
+      prices.set(quote.symbol, quote.regularMarketPrice);
     }
   }
 
@@ -65,8 +69,43 @@ export async function loadPortfolio(portfolio: Position[]): Promise<PortfolioPro
   return { portfolio, prices, holdings };
 }
 
+// Sum contributions by sector, country or currency and order by largest first
+export function groupBy(
+    contributions: Row[], field: "sector" | "country" | "currency") {
+  const totals = new Map<string, number>();
+
+  for (const contribution of contributions) {
+    totals.set(
+      contribution[field], (totals.get(contribution[field]) ?? 0) + contribution.weight
+    );
+  }
+
+  return [...totals].map(([name, weight]) => ({ name, weight }))
+    .sort((a, b) => b.weight - a.weight);
+}
+
+/* API Functions */
+
+// Rescale each ETF holding row so its `weight` is its share of the whole portfolio
+export function getContributions({ portfolio, prices, holdings }: PortfolioProps): Row[] {
+  const values = new Map(portfolio.map(position => [
+    position.ticker, position.shares * prices.get(position.ticker)!
+  ]));
+
+  const totalValue = [...values.values()].reduce((sum, value) => sum + value, 0);
+
+  if (totalValue === 0) {
+    return [];
+  }
+
+  return holdings.map(h => ({
+    ...h,
+    weight: ((values.get(h.etf_ticker) ?? 0) / totalValue) * h.weight
+  }));
+}
+
 // Returns the top n underlying holdings
-export function getTopHoldings(contributions: Row[], n = 10) {
+export function getTopHoldings(contributions: Row[], n = 10): Holding[] {
   const byTicker = new Map<string, Holding>();
 
   for (const c of contributions) {
@@ -74,6 +113,7 @@ export function getTopHoldings(contributions: Row[], n = 10) {
 
     if (existing) {
       existing.weight += c.weight;
+
     } else {
       byTicker.set(c.holding_ticker, {
         holding_ticker: c.holding_ticker,
@@ -86,31 +126,4 @@ export function getTopHoldings(contributions: Row[], n = 10) {
   }
 
   return [...byTicker.values()].sort((a, b) => b.weight - a.weight).slice(0, n);
-}
-
-// Rescale each ETF holding row so its `weight` is its share of the whole portfolio
-export function getContributions({ portfolio, prices, holdings }: PortfolioProps): Row[] {
-  const values = new Map(portfolio.map(p => [p.ticker, p.shares * prices.get(p.ticker)!]));
-  const totalValue = [...values.values()].reduce((sum, v) => sum + v, 0);
-
-  if (totalValue === 0) {
-    return [];
-  }
-
-  return holdings.map(h => ({
-    ...h,
-    weight: ((values.get(h.etf_ticker) ?? 0) / totalValue) * h.weight,
-  }));
-}
-
-// Sum contributions by sector, country or currency, largest first
-export function groupBy(contributions: Row[], field: "sector" | "country" | "currency") {
-  const totals = new Map<string, number>();
-
-  for (const c of contributions) {
-    totals.set(c[field], (totals.get(c[field]) ?? 0) + c.weight);
-  }
-
-  return [...totals].map(([name, weight]) => ({ name, weight }))
-    .sort((a, b) => b.weight - a.weight);
 }

@@ -13,7 +13,7 @@ import {
   MOCK_PRICES,
   mockQuote
 } from "@/tests/fixtures";
-import { PortfolioProps, Row } from "@/types";
+import { Holding, PortfolioProps, Row } from "@/types";
 import { sql } from "@/utils/postgres";
 
 // Mock Yahoo Finance
@@ -47,38 +47,46 @@ beforeAll(async () => {
 }, 30_000);
 
 // Independent reference implementation for getting top n holdings
-function getExpectedTopHoldings({ portfolio, prices, holdings, n = 10 }: PortfolioProps) {
-  const values = portfolio.map((position) =>
-    position.shares * position.shares * prices.get(position.ticker)!
-  );
-  const totalValue = values.reduce((sum, value) => sum + value, 0);
+function getExpectedTopHoldings(contributions: Row[], n = 10): Holding[] {
+  const aggregated = new Map<string, Holding>();
 
-  if (totalValue === 0) {
-    return [];
-  }
-
-  const weightByTicker = new Map(
-    portfolio.map((p, i) => [p.ticker, values[i] / totalValue])
-  );
-
-  const aggregated = new Map<string, { holding_ticker: string; weight: number }>();
-
-  for (const h of holdings) {
-    const contributionPct = (weightByTicker.get(h.etf_ticker) ?? 0) * h.weight;
-    const existing = aggregated.get(h.holding_ticker);
+  for (const c of contributions) {
+    const existing = aggregated.get(c.holding_ticker);
 
     if (existing) {
-      existing.weight += contributionPct;
+      existing.weight += c.weight;
 
     } else {
-      aggregated.set(h.holding_ticker, {
-        holding_ticker: h.holding_ticker,
-        weight: contributionPct,
-      });
+      aggregated.set(c.holding_ticker, { ...c });
     }
   }
 
   return [...aggregated.values()].sort((a, b) => b.weight - a.weight).slice(0, n);
+}
+
+// Independent reference implementation: each live holding re-weighted by its ETF's
+// share of the portfolio's market value
+function getExpectedContributions({ portfolio, prices, holdings }: PortfolioProps): Row[] {
+  const values = portfolio.map((position) =>
+    position.shares * prices.get(position.ticker)!
+  );
+  
+  const totalValue = values.reduce((sum, value) => sum + value, 0);
+ 
+  if (totalValue === 0) {
+    return [];
+  }
+ 
+  const portfolioShare = new Map(
+    portfolio.map((p, i) => [p.ticker, values[i] / totalValue])
+  );
+ 
+  // Only ETFs in the portfolio contribute (the route only queries those)
+  return holdings.filter((holding) => portfolioShare.has(holding.etf_ticker)).map(
+    (holding) => ({
+      ...holding, weight: portfolioShare.get(holding.etf_ticker)! * holding.weight
+    })
+  );
 }
 
 function buildRequest(portfolio: Position[]): Request {
@@ -88,7 +96,9 @@ function buildRequest(portfolio: Position[]): Request {
   });
 }
 
-// Integration Tests
+// Test Suite
+
+// API Integration Tests
 describe("Integration tests for POST /api/portfolio", () => {
   it.each([
     ["Portfolio 1", MOCK_PORTFOLIOS.p1],
@@ -101,11 +111,7 @@ describe("Integration tests for POST /api/portfolio", () => {
 
     expect(response.status).toBe(200);
 
-    const expected = getExpectedTopHoldings({ 
-      portfolio, 
-      prices: new Map(Object.entries(MOCK_PRICES)),
-      holdings: holdings 
-    });
+    const expected = getExpectedTopHoldings(getExpectedContributions(body));
 
     expect(body.top_holdings).toHaveLength(expected.length);
 

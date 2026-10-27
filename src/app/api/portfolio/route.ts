@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { parse, loadPortfolio, getContributions, getTopHoldings, groupBy } from "@/lib";
+import { groupBy, loadPortfolio, parse, getContributions, getTopHoldings } from "@/lib";
 import { Position } from "@/types";
 
 // Returns different groupings of underlying holdings in a portfolio
@@ -9,7 +9,9 @@ export async function POST(request: Request) {
   try {
     portfolio = parse(await request.json());
   } catch (error) {
-    return NextResponse.json({ message: (error as Error).message }, { status: 400 });
+    return NextResponse.json(
+      { message: (error as Error).message }, { status: 400 }
+    );
   }
 
   try {
@@ -25,8 +27,7 @@ export async function POST(request: Request) {
 
   } catch (error) {
     return NextResponse.json(
-      { message: (error as Error).message },
-      { status: 500 }
+      { message: (error as Error).message }, { status: 500 }
     );
   }
 }
