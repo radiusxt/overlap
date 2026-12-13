@@ -123,6 +123,8 @@ def normalize(df: pd.DataFrame, hedged: bool) -> pd.DataFrame:
             "Weight (%)": "weight",
         })
         [cols]
+        .groupby(["etf_ticker", "holding_ticker", "holding_name"], as_index=False, dropna=False)
+        .agg({"sector": "first", "country": "first", "currency": "first", "weight": "sum"})
         .assign(
             currency=lambda df: "AUD" if hedged else df["currency"],
             weight=lambda df: df["weight"].round(6)
