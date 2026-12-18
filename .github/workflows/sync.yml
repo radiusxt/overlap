@@ -1,10 +1,10 @@
 name: Database Sync
 
 on:
+  # Triggers on weekdays at 19:16 UTC / 05:16 UTC+10 (BNE)
   schedule:
-    # Triggers on weekdays at 19:16 UTC / 05:16 UTC+10 (BNE)
-    # Runs early to combat delay on Github Actions
-    - cron: "16 19 * * 0-5"
+    - cron: "16 19 * * 1-5"
+
   # Can be manually triggered for testing purposes or urgent updates
   workflow_dispatch:
 
