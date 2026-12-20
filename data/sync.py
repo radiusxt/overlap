@@ -2,7 +2,6 @@
 This script is run once a day on weekdays to update each ETF's holdings and weights.
 """
 
-import datetime
 import io
 import os
 import pandas as pd
@@ -15,7 +14,6 @@ from utils import sectors, _load_etfs, _get, _split_blocks, _map_country_currenc
 
 load_dotenv(".env.local")
 DB_URL = os.environ["SUPABASE_DB_URL"]
-warnings.filterwarnings("ignore", message="Unknown extension is not supported and will be removed")
 
 
 """ASX Data Fetching"""
@@ -33,29 +31,6 @@ def fetch_holdings_betashares_aus(ticker: str) -> pd.DataFrame:
             Ticker=lambda df: df["Ticker"].str.split().str[0],
             Sector=lambda df: df["Sector"].replace({ "Healthcare": "Health Care" }),
         )
-    )
-
-# Fetch holdings for a single Global X ASX listed ETF
-def fetch_holdings_globalx_aus(ticker: str) -> pd.DataFrame:
-   # Find the latest weekday excluding today for manual running with workflow_dispatch
-   yesterday = datetime.datetime.now() - datetime.timedelta(days=1)
-   weekday = (yesterday - datetime.timedelta(days=max(0, yesterday.weekday() - 4))).strftime('%Y%m%d')
-   url = f"https://files.globalxetfs.com.au/GXAU_{ticker}_FULL_PCF_{weekday}.xlsx"
-
-   response = _get(url)
-
-   return (
-        pd.read_excel(io.BytesIO(response.content), skiprows=18, keep_default_na=False, na_values=[""], engine="openpyxl")
-        .dropna(subset=["ISIN"])
-        .assign(
-            etf_ticker=ticker + ".AX",
-            Ticker=lambda df: df["Bloomberg Ticker"].str.split().str[0],
-            weight=lambda df: df["Weight"] * 100,
-        )
-        .rename(columns={
-            "Component Name": "Name",
-            "Local CCY": "Currency",
-        })
     )
 
 # Fetch holdings for a single BlackRock ASX listed ETF
@@ -217,7 +192,6 @@ if __name__ == "__main__":
     try:
         ISSUERS_AUS = {
             "Betashares": _load_etfs("betashares_aus", ["ticker", "hedged"], fetch_holdings_betashares_aus),
-            "Global X": _load_etfs("globalx_aus", ["ticker", "hedged"], fetch_holdings_globalx_aus),
             "iShares": _load_etfs("ishares_aus", ["ticker", "product_id", "slug", "timestamp", "hedged"], fetch_holdings_ishares_aus),
             "Vanguard": _load_etfs("vanguard_aus", ["ticker", "product_id", "hedged"], fetch_holdings_vanguard_aus),
         }

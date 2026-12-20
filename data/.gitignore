@@ -1,9 +1,9 @@
-# pycache
-__pycache__
+# Caches
 .pytest_cache
+__pycache__
 
-# virtual environments
-/.venv
-
-# env files
+# Environment Variables
 .env*
+
+# Virtual Environments
+/.venv

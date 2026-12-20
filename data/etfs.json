@@ -21,24 +21,6 @@
       "hedged": false
     }
   ],
-  "globalx_aus": [
-    {
-      "ticker": "ACDC",
-      "hedged": false
-    },
-    {
-      "ticker": "FANG",
-      "hedged": false
-    },
-    {
-      "ticker": "SEMI",
-      "hedged": false
-    },
-    {
-      "ticker": "TECH",
-      "hedged": false
-    }
-  ],
   "ishares_aus": [
     {
       "ticker": "IAA",
