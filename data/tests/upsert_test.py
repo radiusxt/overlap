@@ -75,7 +75,7 @@ def test_upsert_raises_when_fetch_is_too_partial(db):
     ]))
 
     # Only 5/10 = 50% returned this time, below the 90% floor.
-    with pytest.raises(ValueError, match="only fetched 5 / 10 holdings"):
+    with pytest.raises(ValueError, match="Skipping A200: fetched 5 / 10 holdings."):
         upsert(_holdings([
             ("A200", f"H{i}", f"Holding {i}", "Materials", "Australia", "AUD", 1.0)
             for i in range(5)
