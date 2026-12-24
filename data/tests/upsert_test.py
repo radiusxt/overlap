@@ -9,6 +9,7 @@ not the production Supabase database.
 import os
 import pandas as pd
 import psycopg
+import pytest
 
 from sync import upsert
 
@@ -67,19 +68,17 @@ def test_upsert_removes_stale_holdings_on_rebalance(db):
     assert tickers == {"BHP", "NAB"}
 
 
-def test_upsert_skips_fund_when_fetch_is_too_partial(db, capsys):
+def test_upsert_raises_when_fetch_is_too_partial(db):
     upsert(_holdings([
         ("A200", f"H{i}", f"Holding {i}", "Materials", "Australia", "AUD", 1.0)
         for i in range(10)
     ]))
 
-    # Only 5/10 = 50% returned this time, below the 90% MIN_SYNC_RATIO floor.
-    upsert(_holdings([
-        ("A200", f"H{i}", f"Holding {i}", "Materials", "Australia", "AUD", 1.0)
-        for i in range(5)
-    ]))
+    # Only 5/10 = 50% returned this time, below the 90% floor.
+    with pytest.raises(ValueError, match="only fetched 5 / 10 holdings"):
+        upsert(_holdings([
+            ("A200", f"H{i}", f"Holding {i}", "Materials", "Australia", "AUD", 1.0)
+            for i in range(5)
+        ]))
 
-    rows = _fetch_all()
-    
-    assert len(rows) == 10  # nothing inserted or deleted — fund was skipped
-    assert "Skipping A200" in capsys.readouterr().out
+    assert len(_fetch_all()) == 10  # nothing inserted or deleted

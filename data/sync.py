@@ -7,7 +7,6 @@ import os
 import pandas as pd
 import psycopg
 import time
-import warnings
 
 from dotenv import load_dotenv
 from utils import sectors, _load_etfs, _get, _split_blocks, _map_country_currency
@@ -33,6 +32,7 @@ def fetch_holdings_betashares_aus(ticker: str) -> pd.DataFrame:
         )
     )
 
+
 # Fetch holdings for a single BlackRock ASX listed ETF
 def fetch_holdings_ishares_aus(ticker: str, product_id: str, slug: str, timestamp: str) -> pd.DataFrame:
     url = (
@@ -52,6 +52,7 @@ def fetch_holdings_ishares_aus(ticker: str, product_id: str, slug: str, timestam
             Currency=lambda df: df["Market Currency"]
         )
     )
+
 
 # Fetch holdings for a single Vanguard ASX listed ETF
 def fetch_holdings_vanguard_aus(ticker: str, product_id: str) -> pd.DataFrame:
@@ -75,6 +76,12 @@ def fetch_holdings_vanguard_aus(ticker: str, product_id: str) -> pd.DataFrame:
             "marketValPercent": "Weight (%)",
         })
     )
+
+    # normalize() drops holdings without a sector, so flag missing names from gics.json
+    unmapped = set(df["sectorName"].dropna()) - sectors.keys()
+    
+    if unmapped:
+        print(f"Unmapped sectors for {ticker}.AX: {', '.join(sorted(unmapped))}")
 
     # Aggregate duplicate holdings into a single holding
     other_cols = {c: "first" for c in df.columns if c not in ("etf_ticker", "Ticker", "Name", "Weight (%)")}
@@ -108,13 +115,13 @@ def normalize(df: pd.DataFrame, hedged: bool) -> pd.DataFrame:
         .where(pd.notnull, None)
     )
 
+
 # Update database records or create new records if they don't exist
 # If there is a fund rebalance, old holdings will be dropped in place
 def upsert(df: pd.DataFrame):
-    connection = psycopg.connect(DB_URL)
     threshold = 0.9
 
-    with connection.cursor() as cur:
+    with psycopg.connect(DB_URL) as connection, connection.cursor() as cur:
         # Existing holding counts per fund, fetched once up front
         cur.execute("select etf_ticker, count(*) from etf_holdings group by etf_ticker")
         sizes = dict(cur.fetchall())
@@ -125,8 +132,7 @@ def upsert(df: pd.DataFrame):
 
             # Skip if fetch is partial to prevent major overwrites
             if len(group) < floor:
-                print(f"Skipping {etf_ticker}: only fetched {len(group)} / {floor} holdings.")
-                continue
+                raise ValueError(f"Skipping {etf_ticker}: fetched {len(group)} / {count} holdings.")
 
             # Insert rows grouped by etf_ticker
             cur.execute(
@@ -153,7 +159,7 @@ def upsert(df: pd.DataFrame):
                     group["weight"].tolist(),
                 ),
             )
-            
+
             new = sum(inserted for (inserted,) in cur.fetchall())
 
             if new:
@@ -180,14 +186,12 @@ def upsert(df: pd.DataFrame):
             if cur.rowcount:
                 print(f"Removed {cur.rowcount} stale holding{'s' if cur.rowcount > 1 else ''} for {etf_ticker}.")
 
-    connection.commit()
-    connection.close()
-
 
 """Main Program Loop"""
 
 if __name__ == "__main__":
     start = time.perf_counter()
+    success, fail = 0, []
 
     try:
         ISSUERS_AUS = {
@@ -195,18 +199,23 @@ if __name__ == "__main__":
             "iShares": _load_etfs("ishares_aus", ["ticker", "product_id", "slug", "timestamp", "hedged"], fetch_holdings_ishares_aus),
             "Vanguard": _load_etfs("vanguard_aus", ["ticker", "product_id", "hedged"], fetch_holdings_vanguard_aus),
         }
-        
+
         # Fetch data for ASX listed ETFs
         for name, (tickers, fetch) in ISSUERS_AUS.items():
             for ticker in tickers:
                 try:
                     *args, hedged = ticker
                     upsert(normalize(fetch(*args), hedged))
+                    success += 1
                     print(f"Successfully downloaded {ticker[0]}.AX from {name}.\n")
 
                 except Exception as e:
+                    fail.append(ticker[0])
                     print(f"Failed to download {ticker[0]}.AX from {name}: {e}\n")
 
     finally:
         elapsed = time.perf_counter() - start
-        print(f"Sync finished in {elapsed:.0f} seconds.")
+        print(f"Sync finished in {elapsed:.0f} seconds: {success} succeeded, {len(fail)} failed.")
+
+    if fail:
+        raise SystemExit(f"Failed to download: {", ".join(fail)}.\n")

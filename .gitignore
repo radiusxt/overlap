@@ -1,4 +1,10 @@
-# dependencies
+# Debug/Logging
+npm-debug.log*
+.pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Dependencies
 /node_modules
 /.pnp
 .pnp.*
@@ -8,35 +14,30 @@
 !.yarn/releases
 !.yarn/versions
 
-# testing
-/coverage
-*.csv
-*.png
-*.xlsx
+# Environment Variables
+.env*
 
-# next.js
-/.next/
-/out/
-
-# production
-/build
-
-# misc
+# Miscellaneous
 .DS_Store
 *.pem
 
-# debug
-npm-debug.log*
-.pnpm-debug.log*
-yarn-debug.log*
-yarn-error.log*
+# Next.js
+/.next/
+/out/
 
-# env files
-.env*
+# Prod
+/build
 
-# vercel
-.vercel
+# Testing
+/coverage
+*.csv
+*.pdf
+*.png
+*.xlsx
 
-# typescript
+# Typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Vercel
+.vercel
