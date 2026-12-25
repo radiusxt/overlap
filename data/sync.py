@@ -77,7 +77,7 @@ def fetch_holdings_vanguard_aus(ticker: str, product_id: str) -> pd.DataFrame:
         })
     )
 
-    # normalize() drops holdings without a sector, so flag missing names from gics.json
+    # normalize() drops holdings without a valid sector
     unmapped = set(df["sectorName"].dropna()) - sectors.keys()
     
     if unmapped:
@@ -218,4 +218,4 @@ if __name__ == "__main__":
         print(f"Sync finished in {elapsed:.0f} seconds: {success} succeeded, {len(fail)} failed.")
 
     if fail:
-        raise SystemExit(f"Failed to download: {", ".join(fail)}.\n")
+        raise SystemExit(f"Failed to download: {", ".join(fail)}.")
