@@ -7,11 +7,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/portfolio/route";
 import {
-  type Position,
   MOCK_HOLDINGS,
   MOCK_PORTFOLIOS,
   mockQuote
 } from "@/tests/fixtures";
+import type { Position } from "@/types";
 
 // Mock DB 
 vi.mock("@/utils/postgres", () => ({
@@ -30,9 +30,10 @@ vi.mock("yahoo-finance2", () => ({
   }),
 }));
 
+
 interface ExpectedHolding {
   holding_ticker: string;
-  weight: number; // as a percentage
+  weight: number;
 }
 
 function buildRequest(portfolio: unknown): Request {
@@ -57,11 +58,37 @@ function assertTopHoldings(actual: any[], expected: ExpectedHolding[]) {
   });
 }
 
-// Test Suite
+
+/* Test Suite */
 
 beforeEach(() => {
   quote.mockReset();
   quote.mockImplementation(mockQuote);
+});
+
+describe("Grouping", () => {
+  it("groups currency exposure, with hedging removing USD", async () => {
+    const unhedged = await postPortfolio(MOCK_PORTFOLIOS.p2);
+    expect(unhedged.body.currencies).toEqual([
+      { name: "USD", weight: expect.closeTo(22.8146, 3) },
+      { name: "AUD", weight: expect.closeTo(21.7864, 3) },
+    ]);
+
+    const hedged = await postPortfolio(MOCK_PORTFOLIOS.p3);
+    expect(hedged.body.currencies).toEqual([
+      { name: "AUD", weight: expect.closeTo(44.1781, 3) },
+    ]);
+  });
+
+  it("groups VAS by sector, largest first", async () => {
+    const { body } = await postPortfolio(MOCK_PORTFOLIOS.p1);
+
+    expect(body.sectors.slice(0, 3)).toEqual([
+      { name: "Financials", weight: expect.closeTo(26.5, 3) },
+      { name: "Materials", weight: expect.closeTo(11.1, 3) },
+      { name: "Health Care", weight: expect.closeTo(6.0, 3) },
+    ]);
+  });
 });
 
 // Input Validation Tests

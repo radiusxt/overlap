@@ -1,14 +1,6 @@
 // Synthetic ETF holdings and pricing to mock postgres and yahoo finance.
 
-interface Row {
-  etf_ticker: string;
-  holding_ticker: string;
-  holding_name: string;
-  sector: string;
-  country: string;
-  currency: string;
-  weight: number; // as a percentage
-}
+import type { Row } from "@/types";
 
 const SP500: Array<Omit<Row, "etf_ticker" | "currency">> = [
   {

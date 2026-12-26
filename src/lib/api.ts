@@ -2,12 +2,15 @@ import { Holding, PortfolioProps, Position, Row } from "@/types";
 import { sql } from "@/utils/postgres";
 import YahooFinance from "yahoo-finance2";
 
+
+const yf = new YahooFinance();
+
 /* Utility Functions */
 
 // Validate raw request JSON and normalise it
 export function parse(input: unknown): Position[] {
   if (!Array.isArray(input) || input.length === 0) {
-    throw new Error(`Portfolio must be an array.`);
+    throw new Error(`Portfolio must contain at least 1 position.`);
   }
 
   const sharesByTicker = new Map<string, number>();
@@ -30,8 +33,7 @@ export function parse(input: unknown): Position[] {
 // Fetch ETF holdings and live prices for every ticker in the portfolio
 export async function loadPortfolio(portfolio: Position[]): Promise<PortfolioProps> {
   const tickers = portfolio.map(p => p.ticker);
-  const yf = new YahooFinance();
-
+  const prices = new Map<string, number>();
   const [holdings, quotes] = await Promise.all([
     sql<Row[]>`
       SELECT etf_ticker, holding_ticker, holding_name,
@@ -42,15 +44,11 @@ export async function loadPortfolio(portfolio: Position[]): Promise<PortfolioPro
     yf.quote(tickers),
   ]);
 
-  const prices = new Map<string, number>();
   const covered = new Set(holdings.map(h => h.etf_ticker));
   const unsupported = tickers.filter(ticker => !covered.has(ticker));
 
   if (unsupported.length > 0) {
-    throw new Error(`
-      These ETFs are currently unsupported and have no holdings data available,
-      ${unsupported.join(", ")}
-    `);
+    throw new Error(`Unsupported ETFs: ${unsupported.join(", ")}`);
   }
 
   for (const quote of quotes) {
@@ -71,13 +69,14 @@ export async function loadPortfolio(portfolio: Position[]): Promise<PortfolioPro
 
 // Sum contributions by sector, country or currency and order by largest first
 export function groupBy(
-    contributions: Row[], field: "sector" | "country" | "currency") {
+  contributions: Row[],
+  field: "sector" | "country" | "currency"
+): { name: string; weight: number }[] {
   const totals = new Map<string, number>();
 
   for (const contribution of contributions) {
-    totals.set(
-      contribution[field], (totals.get(contribution[field]) ?? 0) + contribution.weight
-    );
+    const key = contribution[field];
+    totals.set(key, (totals.get(key) ?? 0) + contribution.weight);
   }
 
   return [...totals].map(([name, weight]) => ({ name, weight }))
@@ -88,9 +87,15 @@ export function groupBy(
 
 // Rescale each ETF holding row so its `weight` is its share of the whole portfolio
 export function getContributions({ portfolio, prices, holdings }: PortfolioProps): Row[] {
-  const values = new Map(portfolio.map(position => [
-    position.ticker, position.shares * prices.get(position.ticker)!
-  ]));
+  const values = new Map(portfolio.map(position => {
+    const price = prices.get(position.ticker);
+
+    if (price === undefined) {
+      throw new Error(`No price for ${position.ticker}`);
+    }
+
+    return [position.ticker, position.shares * price] as const;
+  }));
 
   const totalValue = [...values.values()].reduce((sum, value) => sum + value, 0);
 
@@ -106,16 +111,16 @@ export function getContributions({ portfolio, prices, holdings }: PortfolioProps
 
 // Returns the top n underlying holdings
 export function getTopHoldings(contributions: Row[], n = 10): Holding[] {
-  const byTicker = new Map<string, Holding>();
+  const tickers = new Map<string, Holding>();
 
   for (const c of contributions) {
-    const existing = byTicker.get(c.holding_ticker);
+    const existing = tickers.get(c.holding_ticker);
 
     if (existing) {
       existing.weight += c.weight;
 
     } else {
-      byTicker.set(c.holding_ticker, {
+      tickers.set(c.holding_ticker, {
         holding_ticker: c.holding_ticker,
         holding_name: c.holding_name,
         sector: c.sector,
@@ -125,5 +130,7 @@ export function getTopHoldings(contributions: Row[], n = 10): Holding[] {
     }
   }
 
-  return [...byTicker.values()].sort((a, b) => b.weight - a.weight).slice(0, n);
+  return [...tickers.values()]
+    .sort((a, b) => b.weight - a.weight || a.holding_ticker.localeCompare(b.holding_ticker))
+    .slice(0, n);
 }

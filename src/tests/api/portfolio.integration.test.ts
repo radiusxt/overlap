@@ -5,63 +5,48 @@
  * ticker matching behave the way the code assumes.
  */
 
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/portfolio/route";
-import {
-  type Position,
-  MOCK_PORTFOLIOS,
-  MOCK_PRICES,
-  mockQuote
-} from "@/tests/fixtures";
-import { Holding, PortfolioProps, Row } from "@/types";
+import { MOCK_PORTFOLIOS, MOCK_PRICES, mockQuote } from "@/tests/fixtures";
+import { Holding, PortfolioProps, Position, Row } from "@/types";
 import { sql } from "@/utils/postgres";
 
 // Mock Yahoo Finance
 vi.mock("yahoo-finance2", () => ({
   default: vi.fn().mockImplementation(function () {
-    return { quote: vi.fn(mockQuote) };
+    return { quote: (symbols: string[]) => mockQuote(symbols) };
   }),
 }));
 
+const PRICES = new Map(Object.entries(MOCK_PRICES));
 const TICKERS = ["IHVV.AX", "IVV.AX", "NDQ.AX", "VAS.AX"];
 let holdings: Row[];
 
-beforeAll(async () => {
-  holdings = await sql<Row[]>`
-    SELECT etf_ticker, holding_ticker, holding_name, sector, country, currency, weight
-    FROM etf_holdings
-    WHERE etf_ticker = ANY(${TICKERS})
-  `;
+// Shape returned by groupBy in lib/api.ts
+type Group = { name: string; weight: number };
+type GroupKey = "sector" | "country" | "currency";
 
-  // Fail loudly rather than let every test below "pass" against an empty result set
-  for (const ticker of TICKERS) {
-    const count = holdings.filter((h) => h.etf_ticker === ticker).length;
+// [field in the response body, field on a holding row]
+const GROUPINGS: [field: string, key: GroupKey][] = [
+  ["sectors", "sector"],
+  ["countries", "country"],
+  ["currencies", "currency"],
+];
 
-    if (count === 0) {
-      throw new Error(`
-        No live etf_holdings rows found for ${ticker}.
-        Check the DB/sync state before trusting this suite.
-      `);
-    }
-  }
-}, 30_000);
+// Same groups (no duplicates, none missing, none extra), matching weights, largest first
+function assertGroups(actual: Group[], expected: Map<string, number>, key: GroupKey) {
+  const actualWeights = new Map(actual.map((g) => [g.name, g.weight]));
+  const weights = actual.map((g) => g.weight);
 
-// Independent reference implementation for getting top n holdings
-function getExpectedTopHoldings(contributions: Row[], n = 10): Holding[] {
-  const aggregated = new Map<string, Holding>();
+  expect(actualWeights.size, `duplicate ${key} groups`).toBe(actual.length);
+  expect([...actualWeights.keys()].sort()).toEqual([...expected.keys()].sort());
 
-  for (const c of contributions) {
-    const existing = aggregated.get(c.holding_ticker);
+  expected.forEach((weight, name) => {
+    expect(actualWeights.get(name), `${key} "${name}"`).toBeCloseTo(weight, 6);
+  });
 
-    if (existing) {
-      existing.weight += c.weight;
-
-    } else {
-      aggregated.set(c.holding_ticker, { ...c });
-    }
-  }
-
-  return [...aggregated.values()].sort((a, b) => b.weight - a.weight).slice(0, n);
+  expect(weights, `${key} groups should be sorted largest first`)
+    .toEqual([...weights].sort((a, b) => b - a));
 }
 
 // Independent reference implementation: each live holding re-weighted by its ETF's
@@ -89,6 +74,53 @@ function getExpectedContributions({ portfolio, prices, holdings }: PortfolioProp
   );
 }
 
+function getExpectedGroups(props: PortfolioProps, key: GroupKey) {
+  return sumWeightsBy(getExpectedContributions(props), key);
+}
+
+// Independent reference implementation for getting top n holdings
+function getExpectedTopHoldings(contributions: Row[], n = 10): Holding[] {
+  const aggregated = new Map<string, Holding>();
+
+  for (const c of contributions) {
+    const existing = aggregated.get(c.holding_ticker);
+
+    if (existing) {
+      existing.weight += c.weight;
+    } else {
+      aggregated.set(c.holding_ticker, {
+        holding_ticker: c.holding_ticker,
+        holding_name: c.holding_name,
+        sector: c.sector,
+        country: c.country,
+        weight: c.weight,
+      });
+    }
+  }
+
+  return [...aggregated.values()]
+    .sort((a, b) => b.weight - a.weight || a.holding_ticker.localeCompare(b.holding_ticker))
+    .slice(0, n);
+}
+
+function sumWeightsBy(rows: Row[], key: keyof Row): Map<string, number> {
+  const totals = new Map<string, number>();
+
+  for (const row of rows) {
+    const name = String(row[key]);
+    totals.set(name, (totals.get(name) ?? 0) + row.weight);
+  }
+
+  return totals;
+}
+
+const sumWeights = (groups: Group[]) => groups.reduce((sum, g) => sum + g.weight, 0);
+
+async function postPortfolio(portfolio: Position[]) {
+  const response = await POST(buildRequest(portfolio));
+  return { status: response.status, body: await response.json() };
+}
+
 function buildRequest(portfolio: Position[]): Request {
   return new Request("http://localhost/api/portfolio", {
     method: "POST",
@@ -96,7 +128,31 @@ function buildRequest(portfolio: Position[]): Request {
   });
 }
 
-// Test Suite
+/* Test Suite */
+
+beforeAll(async () => {
+  holdings = await sql<Row[]>`
+    SELECT etf_ticker, holding_ticker, holding_name, sector, country, currency, weight
+    FROM etf_holdings
+    WHERE etf_ticker = ANY(${TICKERS})
+  `;
+
+  // Fail loudly rather than let every test below "pass" against an empty result set
+  for (const ticker of TICKERS) {
+    const count = holdings.filter((h) => h.etf_ticker === ticker).length;
+
+    if (count === 0) {
+      throw new Error(`
+        No live etf_holdings rows found for ${ticker}.
+        Check the DB/sync state before trusting this suite.
+      `);
+    }
+  }
+}, 30_000);
+
+afterAll(async () => {
+  await sql.end();
+});
 
 // API Integration Tests
 describe("Integration tests for POST /api/portfolio", () => {
@@ -111,7 +167,9 @@ describe("Integration tests for POST /api/portfolio", () => {
 
     expect(response.status).toBe(200);
 
-    const expected = getExpectedTopHoldings(getExpectedContributions(body));
+    const expected = getExpectedTopHoldings(
+      getExpectedContributions({ portfolio, prices: PRICES, holdings })
+    );
 
     expect(body.top_holdings).toHaveLength(expected.length);
 
@@ -136,5 +194,49 @@ describe("Integration tests for POST /api/portfolio", () => {
   it("rejects an ETF with no live holdings", async () => {
     const response = await POST(buildRequest([{ ticker: "FAKE.AX", shares: 10 }]));
     expect(response.status).toBe(500);
+  });
+});
+
+describe.each(GROUPINGS)("Integration tests for %s grouping", (field, key) => {
+  it.each([
+    ["Portfolio 1", MOCK_PORTFOLIOS.p1],
+    ["Portfolio 2", MOCK_PORTFOLIOS.p2],
+    ["Portfolio 3", MOCK_PORTFOLIOS.p3],
+    ["Portfolio 4", MOCK_PORTFOLIOS.p4],
+  ])("%s: matches the reference calculation over live holdings", async (_label, portfolio) => {
+    const { status, body } = await postPortfolio(portfolio);
+
+    expect(status).toBe(200);
+    assertGroups(body[field], getExpectedGroups({ portfolio, prices: PRICES, holdings }, key), key);
+  });
+
+  it("returns well-formed groups for live holdings", async () => {
+    const { body } = await postPortfolio(MOCK_PORTFOLIOS.p4);
+    const groups: Group[] = body[field];
+
+    expect(groups.length).toBeGreaterThan(0);
+    // Assert on the offending rows so a failure shows exactly what's wrong in the data
+    expect(groups.filter((g) => String(g.name ?? "").trim() === "")).toEqual([]);
+    expect(groups.filter((g) => !(Number(g.weight) > 0))).toEqual([]);
+    // Small tolerance for issuer rounding, as in the top holdings check
+    expect(sumWeights(groups)).toBeLessThanOrEqual(100.5);
+  });
+});
+
+describe("Live data quality for groupings", () => {
+  it("returns three-letter currency codes", async () => {
+    const { body } = await postPortfolio(MOCK_PORTFOLIOS.p4);
+    const invalid = body.currencies.filter(
+      (c: { name: string }) => !/^[A-Z]{3}$/.test(c.name)
+    );
+
+    expect(invalid).toEqual([]);
+  });
+
+  it("every grouping accounts for the same total exposure", async () => {
+    const { body } = await postPortfolio(MOCK_PORTFOLIOS.p4);
+    const totals = GROUPINGS.map(([field]) => sumWeights(body[field]));
+
+    totals.forEach((total) => expect(total).toBeCloseTo(totals[0], 6));
   });
 });

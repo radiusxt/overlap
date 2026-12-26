@@ -5,10 +5,7 @@
  * can be manually calculated and reused across all tests.
  */
 
-export interface Position {
-  ticker: string;
-  shares: number;
-}
+import type { Position } from "@/types";
 
 // Single ASX ETF
 const VAS: Position[] = [

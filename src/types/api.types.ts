@@ -1,9 +1,6 @@
-export interface PortfolioProps {
-  portfolio: Position[],
-  prices: Map<string, number>,
-  holdings: Row[],
-  n?: number
-}
+/*
+ * Type Declarations
+ */
 
 export interface Holding {
   holding_ticker: string;
@@ -11,6 +8,12 @@ export interface Holding {
   sector: string;
   country: string;
   weight: number;
+}
+
+export interface PortfolioProps {
+  portfolio: Position[],
+  prices: Map<string, number>,
+  holdings: Row[],
 }
 
 export interface Position {
