@@ -13,6 +13,7 @@ import {
 } from "@/tests/fixtures";
 import type { Position } from "@/types";
 
+
 // Mock DB 
 vi.mock("@/utils/postgres", () => ({
   sql: vi.fn((_strings: TemplateStringsArray, ...values: unknown[]) => {
@@ -66,6 +67,7 @@ beforeEach(() => {
   quote.mockImplementation(mockQuote);
 });
 
+
 describe("Grouping", () => {
   it("groups currency exposure, with hedging removing USD", async () => {
     const unhedged = await postPortfolio(MOCK_PORTFOLIOS.p2);
@@ -91,8 +93,8 @@ describe("Grouping", () => {
   });
 });
 
-// Input Validation Tests
-describe("Input validation", () => {
+
+describe("Input Validation", () => {
   it("rejects a body that isn't valid JSON", async () => {
     const response = await POST(
       new Request("http://localhost/api/portfolio", { method: "POST", body: "not json" })
@@ -141,8 +143,8 @@ describe("Input validation", () => {
   });
 });
 
-// YF & DB Failure Tests
-describe("Pricing failures", () => {
+
+describe("YF & Database Pricing Failures", () => {
   it.each([
     ["no quote at all", []],
     ["a zero price", [{ symbol: "VAS.AX", regularMarketPrice: 0 }]],
@@ -176,7 +178,7 @@ describe("Pricing failures", () => {
   });
 });
 
-// Portfolio Tests
+
 describe("Unit tests for POST /api/portfolio", () => {
   // The result should match the ETF's underlying exactly
   it("Portfolio 1", async () => {

@@ -12,7 +12,8 @@ const row = (holding_ticker: string, weight: number, etf_ticker = "A") => ({
   sector: "S", country: "C", currency: "AUD", weight,
 });
 
-// Test Suite
+
+/* Test Suite */
 
 describe("getContributions", () => {
   it("returns nothing when the portfolio has no value", () => {
@@ -37,6 +38,7 @@ describe("getContributions", () => {
     })).toThrow("No price for A");
   });
 });
+
 
 describe("getTopHoldings", () => {
   const rows = [row("Z", 3), row("X", 5), row("Y", 4)];

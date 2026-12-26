@@ -11,6 +11,7 @@ import { MOCK_PORTFOLIOS, MOCK_PRICES, mockQuote } from "@/tests/fixtures";
 import { Holding, PortfolioProps, Position, Row } from "@/types";
 import { sql } from "@/utils/postgres";
 
+
 // Mock Yahoo Finance
 vi.mock("yahoo-finance2", () => ({
   default: vi.fn().mockImplementation(function () {
@@ -18,20 +19,18 @@ vi.mock("yahoo-finance2", () => ({
   }),
 }));
 
+
 const PRICES = new Map(Object.entries(MOCK_PRICES));
 const TICKERS = ["IHVV.AX", "IVV.AX", "NDQ.AX", "VAS.AX"];
-let holdings: Row[];
-
-// Shape returned by groupBy in lib/api.ts
 type Group = { name: string; weight: number };
 type GroupKey = "sector" | "country" | "currency";
-
-// [field in the response body, field on a holding row]
+let holdings: Row[];
 const GROUPINGS: [field: string, key: GroupKey][] = [
   ["sectors", "sector"],
   ["countries", "country"],
   ["currencies", "currency"],
 ];
+
 
 // Same groups (no duplicates, none missing, none extra), matching weights, largest first
 function assertGroups(actual: Group[], expected: Map<string, number>, key: GroupKey) {
@@ -49,8 +48,8 @@ function assertGroups(actual: Group[], expected: Map<string, number>, key: Group
     .toEqual([...weights].sort((a, b) => b - a));
 }
 
-// Independent reference implementation: each live holding re-weighted by its ETF's
-// share of the portfolio's market value
+// Independent reference implementation for getting the total contribution of each holding
+// weighted by its total portfolio weight
 function getExpectedContributions({ portfolio, prices, holdings }: PortfolioProps): Row[] {
   const values = portfolio.map((position) =>
     position.shares * prices.get(position.ticker)!
@@ -67,8 +66,7 @@ function getExpectedContributions({ portfolio, prices, holdings }: PortfolioProp
   );
  
   // Only ETFs in the portfolio contribute (the route only queries those)
-  return holdings.filter((holding) => portfolioShare.has(holding.etf_ticker)).map(
-    (holding) => ({
+  return holdings.filter((holding) => portfolioShare.has(holding.etf_ticker)).map((holding) => ({
       ...holding, weight: portfolioShare.get(holding.etf_ticker)! * holding.weight
     })
   );
@@ -103,6 +101,10 @@ function getExpectedTopHoldings(contributions: Row[], n = 10): Holding[] {
     .slice(0, n);
 }
 
+function sumWeights(groups: Group[]): number {
+  return groups.reduce((sum, g) => sum + g.weight, 0);
+}
+
 function sumWeightsBy(rows: Row[], key: keyof Row): Map<string, number> {
   const totals = new Map<string, number>();
 
@@ -113,8 +115,6 @@ function sumWeightsBy(rows: Row[], key: keyof Row): Map<string, number> {
 
   return totals;
 }
-
-const sumWeights = (groups: Group[]) => groups.reduce((sum, g) => sum + g.weight, 0);
 
 async function postPortfolio(portfolio: Position[]) {
   const response = await POST(buildRequest(portfolio));
@@ -127,6 +127,7 @@ function buildRequest(portfolio: Position[]): Request {
     body: JSON.stringify(portfolio),
   });
 }
+
 
 /* Test Suite */
 
@@ -153,6 +154,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await sql.end();
 });
+
 
 // API Integration Tests
 describe("Integration tests for POST /api/portfolio", () => {
