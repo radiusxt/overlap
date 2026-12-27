@@ -17,10 +17,10 @@ HEADERS = {
 }
 
 
-# Load a JSON file from the same folder as this script
-def _load_json(filename: str) -> dict:
-    with open(Path(__file__).parent / filename) as f:
-        return json.load(f)
+def _get(url: str, **kwargs) -> requests.Response:
+    response = requests.get(url, headers=HEADERS, timeout=15, **kwargs)
+    response.raise_for_status()
+    return response
 
 
 # Load ETFs sequentially in order grouped by fund issuer
@@ -30,22 +30,10 @@ def _load_etfs(issuer_key: str, fields: list[str], fetch) -> tuple[list[tuple], 
     return tickers, fetch
 
 
-def _get(url: str, **kwargs) -> requests.Response:
-    response = requests.get(url, headers=HEADERS, timeout=15, **kwargs)
-    response.raise_for_status()
-    return response
-
-
-# Split a raw CSV into one chunk per 'Fund Holdings as of' section
-# This is for feeder iShares funds that publish a second section with underlying holdings
-def _split_blocks(text: str) -> list[str]:
-    lines = text.splitlines()
-    start_idxs = [
-        i for i, line in enumerate(lines)
-        if line.lstrip("\ufeff").strip().startswith("Fund Holdings as of")
-    ]
-    start_idxs.append(len(lines))
-    return ["\n".join(lines[start:end]) for start, end in zip(start_idxs, start_idxs[1:])]
+# Load a JSON file from the same folder as this script
+def _load_json(filename: str) -> dict:
+    with open(Path(__file__).parent / filename) as f:
+        return json.load(f)
 
 
 # Map an ISO 3166-1 alpha-2 code ('AU') to (Country name, Currency)
@@ -71,3 +59,15 @@ def _map_country_currency(country_code: str | None) -> tuple[str | None, str | N
         currency = None
 
     return name, currency
+
+
+# Split a raw CSV into one chunk per 'Fund Holdings as of' section
+# This is for feeder iShares funds that publish a second section with underlying holdings
+def _split_blocks(text: str) -> list[str]:
+    lines = text.splitlines()
+    start_idxs = [
+        i for i, line in enumerate(lines)
+        if line.lstrip("\ufeff").strip().startswith("Fund Holdings as of")
+    ]
+    start_idxs.append(len(lines))
+    return ["\n".join(lines[start:end]) for start, end in zip(start_idxs, start_idxs[1:])]
