@@ -74,9 +74,7 @@ def fetch_holdings_vanguard_aus(ticker: str, product_id: str, sectors: dict) -> 
             Country=lambda df: df["countryCode"].map(lambda c: _map_country_currency(c)[0]),
             Currency=lambda df: df["countryCode"].map(lambda c: _map_country_currency(c)[1]),
         )
-        .rename(columns={
-            "marketValPercent": "Weight (%)",
-        })
+        .rename(columns={ "marketValPercent": "Weight (%)" })
     )
 
     # normalize() drops holdings without a valid sector
@@ -92,11 +90,9 @@ def fetch_holdings_vanguard_aus(ticker: str, product_id: str, sectors: dict) -> 
 
 """Database Functions"""
 
-# Standardise column headers and ticker notation, drop invalid rows and use at most 6 decimal places
-# Include hedging if the fund has currency hedging
+# Standardise headers, tickers and countries, merge duplicate holdings, then drop invalid rows
+# Hedged funds have every holding's currency set to AUD
 def normalize(df: pd.DataFrame, hedged: bool, countries: dict) -> pd.DataFrame:
-    cols = ["etf_ticker", "holding_ticker", "holding_name", "sector", "country", "currency", "weight"]
-
     return (
         df.rename(columns={
             "Ticker": "holding_ticker",
@@ -106,19 +102,16 @@ def normalize(df: pd.DataFrame, hedged: bool, countries: dict) -> pd.DataFrame:
             "Currency": "currency",
             "Weight (%)": "weight",
         })
-        [cols]
         .assign(
             holding_ticker=lambda df: df["holding_ticker"].str.strip().str.replace(r"[\s/]+", ".", regex=True),
             country=lambda df: df["country"].replace(countries),
+            currency=lambda df: "AUD" if hedged else df["currency"],
         )
         .groupby(["etf_ticker", "holding_ticker", "holding_name"], as_index=False, dropna=False)
         .agg({"sector": "first", "country": "first", "currency": "first", "weight": "sum"})
-        .assign(
-            currency=lambda df: "AUD" if hedged else df["currency"],
-            weight=lambda df: df["weight"].round(6)
-        )
-        .loc[lambda df: df["sector"].notna() & df["country"].notna() & (df["weight"] > 0)]
-        .where(pd.notnull, None)
+        .round({"weight": 6})
+        .dropna(subset=["sector", "country"])
+        .query("weight > 0")
     )
 
 
