@@ -5,7 +5,15 @@
       "hedged": false
     },
     {
+      "ticker": "ARMR",
+      "hedged": false
+    },
+    {
       "ticker": "ASIA",
+      "hedged": false
+    },
+    {
+      "ticker": "ATEC",
       "hedged": false
     },
     {
@@ -17,7 +25,19 @@
       "hedged": false
     },
     {
+      "ticker": "HNDQ",
+      "hedged": true
+    },
+    {
       "ticker": "NDQ",
+      "hedged": false
+    },
+    {
+      "ticker": "QUS",
+      "hedged": false
+    },
+    {
+      "ticker": "URNM",
       "hedged": false
     }
   ],
@@ -26,49 +46,60 @@
       "ticker": "IAA",
       "product_id": "273416",
       "slug": "fund",
-      "timestamp": "1478358644060",
       "hedged": false
+    },
+    {
+      "ticker": "IEU",
+      "product_id": "273427",
+      "slug": "fund",
+      "hedged": false
+    },
+    {
+      "ticker": "IHOO",
+      "product_id": "271031",
+      "slug": "fund",
+      "hedged": true
     },
     {
       "ticker": "IHVV",
       "product_id": "271027",
       "slug": "fund",
-      "timestamp": "1478358644060",
       "hedged": true
     },
     {
       "ticker": "IKO",
       "product_id": "273436",
       "slug": "fund",
-      "timestamp": "1478358644060",
       "hedged": false
     },
     {
       "ticker": "IOO",
       "product_id": "273428",
       "slug": "ishares-global-100-etf",
-      "timestamp": "1478358644060",
       "hedged": false
     },
     {
       "ticker": "IOZ",
       "product_id": "251852",
       "slug": "ishares-core-s-p-asx-200-etf",
-      "timestamp": "1478358644060",
       "hedged": false
     },
     {
       "ticker": "IVV",
       "product_id": "275304",
       "slug": "fund",
-      "timestamp": "1478358644060",
       "hedged": false
     },
     {
       "ticker": "IWLD",
       "product_id": "283117",
       "slug": "fund",
-      "timestamp": "1478358644060",
+      "hedged": false
+    },
+    {
+      "ticker": "IXJ",
+      "product_id": "273430",
+      "slug": "fund",
       "hedged": false
     }
   ],

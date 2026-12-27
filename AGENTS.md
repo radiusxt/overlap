@@ -96,7 +96,7 @@ The dashboard in `src/app/page.tsx` is still the shadcn template with placeholde
 ### Issuer quirks
 
 - **Betashares:** tickers include an exchange suffix (`BHP AT`), so keep only the first part.
-- **iShares:** feeder funds such as IVV publish several blocks in one CSV. Always use the last. Product pages block scripts, so the URL parts are stored in `etfs.json`.
+- **iShares:** feeder funds such as IVV publish several blocks in one CSV. Always use the last. Product pages block scripts, so each fund's product ID and slug are stored in `etfs.json`.
 - **Vanguard:** sectors arrive as sub-industries. If the log shows "Unmapped sectors", add them to `gics.json`, or those holdings are dropped. Some holdings have no ticker and fall back to the name.
 - **Vanguard limit:** the API returns at most 1,500 rows and ignores `offset`. Don't add larger funds such as VTS until this is solved.
 - **403 errors in GitHub Actions** usually mean the issuer is blocking the runner, not that the parser is broken.

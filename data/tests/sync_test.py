@@ -14,6 +14,7 @@ from utils import _load_json
 
 COUNTRIES = _load_json("countries.json")
 
+
 def _raw(**overrides):
     base = {
         "etf_ticker": ["A200"],
@@ -146,7 +147,7 @@ def test_fetch_ishares_uses_last_block_and_remaps_country_currency(monkeypatch, 
     )
 
     monkeypatch.setattr(sync, "_get", lambda url: fake_response(text=csv_text))
-    df = sync.fetch_holdings_ishares_aus("IVV", "product", "slug", "timestamp")
+    df = sync.fetch_holdings_ishares_aus("IVV", "product", "slug")
 
     assert len(df) == 1  # only the underlying-fund block is used
     assert df["Country"].iloc[0] == "Australia"

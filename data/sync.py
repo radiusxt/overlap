@@ -36,9 +36,10 @@ def fetch_holdings_betashares_aus(ticker: str) -> pd.DataFrame:
 
 
 # Fetch holdings for a single BlackRock ASX listed ETF
-def fetch_holdings_ishares_aus(ticker: str, product_id: str, slug: str, timestamp: str) -> pd.DataFrame:
+# The number before .ajax is the same for every fund
+def fetch_holdings_ishares_aus(ticker: str, product_id: str, slug: str) -> pd.DataFrame:
     url = (
-        f"https://www.blackrock.com/au/products/{product_id}/{slug}/{timestamp}"
+        f"https://www.blackrock.com/au/products/{product_id}/{slug}/1478358644060"
         f".ajax?fileType=csv&fileName={ticker}_holdings&dataType=fund"
     )
 
@@ -203,7 +204,7 @@ if __name__ == "__main__":
                 "betashares_aus", ["ticker", "hedged"], fetch_holdings_betashares_aus
             ),
             "iShares": _load_etfs(
-                "ishares_aus", ["ticker", "product_id", "slug", "timestamp", "hedged"], fetch_holdings_ishares_aus
+                "ishares_aus", ["ticker", "product_id", "slug", "hedged"], fetch_holdings_ishares_aus
             ),
             "Vanguard": _load_etfs(
                 "vanguard_aus", ["ticker", "product_id", "hedged"], partial(fetch_holdings_vanguard_aus, sectors=sectors)

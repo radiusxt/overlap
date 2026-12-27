@@ -17,6 +17,7 @@ from sync import upsert
 COLUMNS = ["etf_ticker", "holding_ticker", "holding_name",
            "sector", "country", "currency", "weight"]
 
+
 def _holdings(rows):
     return pd.DataFrame(rows, columns=COLUMNS)
 
