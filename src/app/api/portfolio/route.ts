@@ -1,21 +1,14 @@
 import { NextResponse } from "next/server";
-import { groupBy, loadPortfolio, parse, getContributions, getTopHoldings } from "@/lib";
-import { Position } from "@/types";
+import { ApiError, groupBy, loadPortfolio, parse, getContributions, getTopHoldings } from "@/lib";
 
 // Returns different groupings of underlying holdings in a portfolio
 export async function POST(request: Request) {
-  let portfolio: Position[];
-
   try {
-    portfolio = parse(await request.json());
-  } catch (error) {
-    return NextResponse.json(
-      { message: (error as Error).message }, { status: 400 }
-    );
-  }
+    const input = await request.json().catch(() => {
+      throw new ApiError("Request body must be valid JSON.", 400);
+    });
 
-  try {
-    const contributions = getContributions(await loadPortfolio(portfolio));
+    const contributions = getContributions(await loadPortfolio(parse(input)));
 
     return NextResponse.json({
       top_holdings: getTopHoldings(contributions),
@@ -26,8 +19,12 @@ export async function POST(request: Request) {
     });
 
   } catch (error) {
-    return NextResponse.json(
-      { message: (error as Error).message }, { status: 500 }
-    );
+    if (error instanceof ApiError) {
+      return NextResponse.json({ message: error.message }, { status: error.status });
+    }
+
+    // Database and Yahoo errors can expose internal details, so only log them
+    console.error(error);
+    return NextResponse.json({ message: "Something went wrong." }, { status: 500 });
   }
 }

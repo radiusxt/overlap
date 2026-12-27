@@ -329,7 +329,9 @@ function ChartLegendContent({
 
 function getPayloadConfigFromPayload(
   config: ChartConfig,
-  payload: unknown,
+  payload:
+    | RechartsPrimitive.TooltipPayloadEntry<TooltipValueType, TooltipNameType>
+    | RechartsPrimitive.LegendPayload,
   key: string
 ) {
   if (typeof payload !== "object" || payload === null) {

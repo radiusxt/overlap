@@ -17,17 +17,15 @@ HEADERS = {
 }
 
 
-# Load a mapping of GICS subindustries to GICS industries
-# Reference: https://www.msci.com/indexes/index-resources/gics
-with open(Path(__file__).parent / "gics.json") as f:
-    sectors = json.load(f)
+# Load a JSON file from the same folder as this script
+def _load_json(filename: str) -> dict:
+    with open(Path(__file__).parent / filename) as f:
+        return json.load(f)
 
 
 # Load ETFs sequentially in order grouped by fund issuer
 def _load_etfs(issuer_key: str, fields: list[str], fetch) -> tuple[list[tuple], callable]:
-    with open(Path(__file__).parent / "etfs.json") as f:
-        config = json.load(f)
-
+    config = _load_json("etfs.json")
     tickers = [tuple(entry[field] for field in fields) for entry in config[issuer_key]]
     return tickers, fetch
 

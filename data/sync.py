@@ -9,7 +9,9 @@ import psycopg
 import time
 
 from dotenv import load_dotenv
-from utils import sectors, _load_etfs, _get, _split_blocks, _map_country_currency
+from functools import partial
+from utils import _load_etfs, _load_json, _get, _split_blocks, _map_country_currency
+
 
 load_dotenv(".env.local")
 DB_URL = os.environ["SUPABASE_DB_URL"]
@@ -55,7 +57,7 @@ def fetch_holdings_ishares_aus(ticker: str, product_id: str, slug: str, timestam
 
 
 # Fetch holdings for a single Vanguard ASX listed ETF
-def fetch_holdings_vanguard_aus(ticker: str, product_id: str) -> pd.DataFrame:
+def fetch_holdings_vanguard_aus(ticker: str, product_id: str, sectors: dict) -> pd.DataFrame:
     url = f"https://www.vanguard.com.au/personal/api/data/products/holdings/{product_id}"
 
     response = _get(url, params={"limit": 1500})
@@ -90,9 +92,9 @@ def fetch_holdings_vanguard_aus(ticker: str, product_id: str) -> pd.DataFrame:
 
 """Database Functions"""
 
-# Standardise column headers for database, drop invalid rows and use at most 6 decimal places
+# Standardise column headers and ticker notation, drop invalid rows and use at most 6 decimal places
 # Include hedging if the fund has currency hedging
-def normalize(df: pd.DataFrame, hedged: bool) -> pd.DataFrame:
+def normalize(df: pd.DataFrame, hedged: bool, countries: dict) -> pd.DataFrame:
     cols = ["etf_ticker", "holding_ticker", "holding_name", "sector", "country", "currency", "weight"]
 
     return (
@@ -105,6 +107,10 @@ def normalize(df: pd.DataFrame, hedged: bool) -> pd.DataFrame:
             "Weight (%)": "weight",
         })
         [cols]
+        .assign(
+            holding_ticker=lambda df: df["holding_ticker"].str.strip().str.replace(r"[\s/]+", ".", regex=True),
+            country=lambda df: df["country"].replace(countries),
+        )
         .groupby(["etf_ticker", "holding_ticker", "holding_name"], as_index=False, dropna=False)
         .agg({"sector": "first", "country": "first", "currency": "first", "weight": "sum"})
         .assign(
@@ -194,10 +200,21 @@ if __name__ == "__main__":
     success, fail = 0, []
 
     try:
+        # Load a mapping from GICS subindustries to GICS industries
+        # Reference: https://www.msci.com/indexes/index-resources/gics
+        sectors = _load_json("gics.json")
+        countries = _load_json("countries.json")
+
         ISSUERS_AUS = {
-            "Betashares": _load_etfs("betashares_aus", ["ticker", "hedged"], fetch_holdings_betashares_aus),
-            "iShares": _load_etfs("ishares_aus", ["ticker", "product_id", "slug", "timestamp", "hedged"], fetch_holdings_ishares_aus),
-            "Vanguard": _load_etfs("vanguard_aus", ["ticker", "product_id", "hedged"], fetch_holdings_vanguard_aus),
+            "Betashares": _load_etfs(
+                "betashares_aus", ["ticker", "hedged"], fetch_holdings_betashares_aus
+            ),
+            "iShares": _load_etfs(
+                "ishares_aus", ["ticker", "product_id", "slug", "timestamp", "hedged"], fetch_holdings_ishares_aus
+            ),
+            "Vanguard": _load_etfs(
+                "vanguard_aus", ["ticker", "product_id", "hedged"], partial(fetch_holdings_vanguard_aus, sectors=sectors)
+            ),
         }
 
         # Fetch data for ASX listed ETFs
@@ -205,7 +222,7 @@ if __name__ == "__main__":
             for ticker in tickers:
                 try:
                     *args, hedged = ticker
-                    upsert(normalize(fetch(*args), hedged))
+                    upsert(normalize(fetch(*args), hedged, countries))
                     success += 1
                     print(f"Successfully downloaded {ticker[0]}.AX from {name}.\n")
 

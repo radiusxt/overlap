@@ -1,1 +1,1 @@
-export type { Holding, PortfolioProps, Position, Row } from "@/types/api.types";
+export type { Holding, Json, PortfolioProps, Position, Row } from "@/types/api.types";

@@ -30,7 +30,7 @@ pnpm install
 pnpm dev
 pnpm lint
 pnpm exec next typegen && pnpm exec tsc --noEmit
-pnpm exec vitest run src/tests/api/api.test.ts src/tests/api/portfolio.test.ts   # no DB needed
+pnpm exec vitest run --exclude "**/*.integration.test.ts"   # no DB needed
 pnpm dlx shadcn@latest add <component>
 
 # Pipeline (from data/)
@@ -51,7 +51,9 @@ uv run pytest -v
 | `data/utils.py` | HTTP helper, config loading, CSV block splitting, country and currency lookup |
 | `data/etfs.json` | Supported ETFs per issuer, including the `hedged` flag |
 | `data/gics.json` | Vanguard sub-industry → one of the 11 GICS sectors (Vanguard only) |
+| `data/countries.json` | Issuer country spelling → the one name stored in the database (all issuers) |
 | `src/app/api/portfolio/route.ts` | `POST` endpoint that returns every grouping in one response |
+| `src/app/api/health/route.ts` | `GET` endpoint that only checks the database is reachable. Doesn't need tests |
 | `src/lib/api.ts` | Validation, data loading and exposure calculations |
 | `src/types/api.types.ts` | Shared types, imported from `@/types` |
 | `src/utils/postgres.ts` | `sql` client for server-side queries |
@@ -64,7 +66,7 @@ The dashboard in `src/app/page.tsx` is still the shadcn template with placeholde
 `etf_holdings` has one row per holding per ETF: `etf_ticker, holding_ticker, holding_name, sector, country, currency, weight, timestamp`. It is unique on `(etf_ticker, holding_ticker, holding_name)`.
 
 - **Tickers:** ASX ETFs are stored with Yahoo's `.AX` suffix (`VAS.AX`). US-listed ETFs, planned for later, will have no suffix. The same string is used in requests, the database and Yahoo, so don't add a translation step.
-- **`weight` is a percentage (0–100), rather than a fraction.** The column is `numeric`, which `postgres` returns as a **string** at runtime even though `Row` types it as `number`. Multiplying in `getContributions` converts it. Convert it explicitly before adding raw rows, or `+` will join strings.
+- **`weight` is a percentage (0–100), rather than a fraction.** The column is `numeric`, which `postgres` returns as a **string** at runtime. Always select it as `weight::float8 AS weight` so it matches the `number` in `Row`, or `+` will join strings.
 - **Weights may not add up to exactly 100** because of cash, derivatives and rounding. Don't rescale them to hide this.
 - **No database views and no prices table.** Aggregation happens in TypeScript.
 
@@ -75,9 +77,11 @@ The dashboard in `src/app/page.tsx` is still the shadcn template with placeholde
 `parse` → `loadPortfolio` → `getContributions` → `getTopHoldings` / `groupBy`
 
 - Keep it to one route with one SQL query and one batched Yahoo call.
-- `getContributions` returns `Row[]`, one entry per ETF and holding. `getTopHoldings` merges those by ticker into `Holding[]`.
+- `getContributions` returns `Row[]`, one entry per ETF and holding. `getTopHoldings` merges those by ticker and sector into `Holding[]`, because different companies can share a ticker (`SAN` is Santander and Sanofi). Don't add country to the match, as issuers often disagree on it and the same company would be listed twice.
 - Missing or zero prices must throw errors or exceptions. Never default a price to 0, because it silently skews every other weight.
-- Invalid inputs return 400. Unsupported ETFs and pricing or database failures currently return 500, and tests rely on this.
+- Invalid inputs and unsupported ETFs return 400. Pricing and database failures return 500, and tests rely on this.
+- Throw `ApiError` for messages the client should see. Any other error is logged and returned as a generic 500, so database and Yahoo details never leak.
+- `parse` limits portfolios to 100 positions and 1 billion shares each, so values can't overflow.
 - Give sorted results a tiebreaker so equal weights keep a stable order.
 
 ## Pipeline
@@ -86,6 +90,7 @@ The dashboard in `src/app/page.tsx` is still the shadcn template with placeholde
 - **Partial fetches are rejected.** `upsert()` raises if a fund returns fewer than 90% of its stored rows, leaving existing data untouched.
 - **Stale holdings are deleted** per fund after each successful upsert (i.e. fund rebalancing).
 - **Hedged funds** have every holding's currency set to `AUD`. Everything else stays the same.
+- **`normalize()` standardises labels.** Spaces and slashes in tickers become `.` (`BRK/B` → `BRK.B`), and `countries.json` maps issuer spellings to one name (`Britain` → `United Kingdom`). If an issuer spells a country differently, add it there. Never strip the separator, or BAE (`BA/`) becomes Boeing (`BA`).
 - **`normalize()` drops rows** with no sector, no country or a weight of 0 or less. This removes negative currency forwards, so a hedged fund can total slightly over 100%.
 
 ### Issuer quirks

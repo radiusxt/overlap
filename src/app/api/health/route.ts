@@ -12,8 +12,7 @@ export async function GET() {
     });
 
   } catch (error) {
-    return NextResponse.json(
-      { message: (error as Error).message }, { status: 500 }
-    );
+    console.error(error);
+    return NextResponse.json({ message: "Database unavailable." }, { status: 500 });
   }
 }

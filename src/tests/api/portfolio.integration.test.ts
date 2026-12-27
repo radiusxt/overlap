@@ -77,16 +77,19 @@ function getExpectedGroups(props: PortfolioProps, key: GroupKey) {
 }
 
 // Independent reference implementation for getting top n holdings
+// Rows are the same holding when both ticker and sector match
 function getExpectedTopHoldings(contributions: Row[], n = 10): Holding[] {
-  const aggregated = new Map<string, Holding>();
+  const aggregated: Holding[] = [];
 
   for (const c of contributions) {
-    const existing = aggregated.get(c.holding_ticker);
+    const existing = aggregated.find((h) =>
+      h.holding_ticker === c.holding_ticker && h.sector === c.sector
+    );
 
     if (existing) {
       existing.weight += c.weight;
     } else {
-      aggregated.set(c.holding_ticker, {
+      aggregated.push({
         holding_ticker: c.holding_ticker,
         holding_name: c.holding_name,
         sector: c.sector,
@@ -96,8 +99,12 @@ function getExpectedTopHoldings(contributions: Row[], n = 10): Holding[] {
     }
   }
 
-  return [...aggregated.values()]
-    .sort((a, b) => b.weight - a.weight || a.holding_ticker.localeCompare(b.holding_ticker))
+  return aggregated
+    .sort((a, b) =>
+      b.weight - a.weight ||
+      a.holding_ticker.localeCompare(b.holding_ticker) ||
+      a.sector.localeCompare(b.sector)
+    )
     .slice(0, n);
 }
 
@@ -133,7 +140,8 @@ function buildRequest(portfolio: Position[]): Request {
 
 beforeAll(async () => {
   holdings = await sql<Row[]>`
-    SELECT etf_ticker, holding_ticker, holding_name, sector, country, currency, weight
+    SELECT etf_ticker, holding_ticker, holding_name,
+      sector, country, currency, weight::float8 AS weight
     FROM etf_holdings
     WHERE etf_ticker = ANY(${TICKERS})
   `;
@@ -156,7 +164,6 @@ afterAll(async () => {
 });
 
 
-// API Integration Tests
 describe("Integration tests for POST /api/portfolio", () => {
   it.each([
     ["Portfolio 1", MOCK_PORTFOLIOS.p1],
@@ -177,6 +184,7 @@ describe("Integration tests for POST /api/portfolio", () => {
 
     expected.forEach((exp, i) => {
       expect(body.top_holdings[i].holding_ticker, `rank ${i + 1}`).toBe(exp.holding_ticker);
+      expect(body.top_holdings[i].sector, `${exp.holding_ticker} sector`).toBe(exp.sector);
       expect(body.top_holdings[i].weight, `${exp.holding_ticker} weight`)
         .toBeCloseTo(exp.weight, 6);
     });
@@ -194,10 +202,13 @@ describe("Integration tests for POST /api/portfolio", () => {
   });
 
   it("rejects an ETF with no live holdings", async () => {
-    const response = await POST(buildRequest([{ ticker: "FAKE.AX", shares: 10 }]));
-    expect(response.status).toBe(500);
+    const { status, body } = await postPortfolio([{ ticker: "FAKE.AX", shares: 10 }]);
+
+    expect(status).toBe(400);
+    expect(body.message).toBe("Unsupported ETFs: FAKE.AX");
   });
 });
+
 
 describe.each(GROUPINGS)("Integration tests for %s grouping", (field, key) => {
   it.each([
@@ -225,7 +236,12 @@ describe.each(GROUPINGS)("Integration tests for %s grouping", (field, key) => {
   });
 });
 
+
 describe("Live data quality for groupings", () => {
+  it("returns weights as numbers", () => {
+    expect(holdings.filter((h) => typeof h.weight !== "number")).toEqual([]);
+  });
+
   it("returns three-letter currency codes", async () => {
     const { body } = await postPortfolio(MOCK_PORTFOLIOS.p4);
     const invalid = body.currencies.filter(

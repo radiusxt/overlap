@@ -10,6 +10,9 @@ export interface Holding {
   weight: number;
 }
 
+// Any value that JSON.parse can return, for request bodies that haven't been validated
+export type Json = string | number | boolean | null | Json[] | { [key: string]: Json | undefined };
+
 export interface PortfolioProps {
   portfolio: Position[],
   prices: Map<string, number>,

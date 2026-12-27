@@ -9,6 +9,10 @@ import pandas as pd
 import pytest
 import sync
 
+from utils import _load_json
+
+
+COUNTRIES = _load_json("countries.json")
 
 def _raw(**overrides):
     base = {
@@ -26,7 +30,7 @@ def _raw(**overrides):
 
 
 def test_normalize_renames_and_selects_columns():
-    result = sync.normalize(_raw(), hedged=False)
+    result = sync.normalize(_raw(), hedged=False, countries=COUNTRIES)
 
     assert list(result.columns) == [
         "etf_ticker", "holding_ticker", "holding_name",
@@ -35,13 +39,13 @@ def test_normalize_renames_and_selects_columns():
 
 
 def test_normalize_rounds_weight_to_six_decimals():
-    result = sync.normalize(_raw(), hedged=False)
+    result = sync.normalize(_raw(), hedged=False, countries=COUNTRIES)
 
     assert result["weight"].iloc[0] == 5.123457
 
 
 def test_normalize_hedged_forces_currency_to_aud():
-    result = sync.normalize(_raw(Currency=["USD"]), hedged=True)
+    result = sync.normalize(_raw(Currency=["USD"]), hedged=True, countries=COUNTRIES)
 
     assert result["currency"].iloc[0] == "AUD"
 
@@ -56,15 +60,60 @@ def test_normalize_drops_rows_missing_sector_or_country():
         Currency=["AUD", "AUD"],
         **{"Weight (%)": [1.0, 2.0]},
     )
-    result = sync.normalize(df, hedged=False)
+    result = sync.normalize(df, hedged=False, countries=COUNTRIES)
 
     assert result["holding_ticker"].tolist() == ["X"]
 
 
 def test_normalize_drops_zero_weight_rows():
-    result = sync.normalize(_raw(**{"Weight (%)": [0.0]}), hedged=False)
+    result = sync.normalize(_raw(**{"Weight (%)": [0.0]}), hedged=False, countries=COUNTRIES)
 
     assert result.empty
+
+
+@pytest.mark.parametrize("ticker, expected", [
+    ("BRK/B", "BRK.B"),    # Betashares and Vanguard
+    ("BRK B", "BRK.B"),    # iShares
+    ("BRK.B", "BRK.B"),
+    ("BP/", "BP."),        # iShares already uses 'BP.'
+    ("BA/", "BA."),        # BAE Systems must not become Boeing (BA)
+    (" BHP ", "BHP"),
+    ("L'OREAL", "L'OREAL"),
+])
+def test_normalize_standardises_ticker_separators(ticker, expected):
+    result = sync.normalize(_raw(Ticker=[ticker]), hedged=False, countries=COUNTRIES)
+
+    assert result["holding_ticker"].tolist() == [expected]
+
+
+# upsert() can't write the same key twice, so these must become one row
+def test_normalize_merges_rows_that_share_a_standardised_ticker():
+    df = _raw(
+        etf_ticker=["A", "A"],
+        Ticker=["BRK/B", "BRK B"],
+        Name=["BERKSHIRE", "BERKSHIRE"],
+        Sector=["Financials", "Financials"],
+        Country=["United States", "United States"],
+        Currency=["USD", "USD"],
+        **{"Weight (%)": [1.0, 2.0]},
+    )
+    result = sync.normalize(df, hedged=False, countries=COUNTRIES)
+
+    assert result["holding_ticker"].tolist() == ["BRK.B"]
+    assert result["weight"].tolist() == [3.0]
+
+
+@pytest.mark.parametrize("country, expected", [
+    ("Britain", "United Kingdom"),
+    ("United Kingdom", "United Kingdom"),
+    ("Korea (South)", "South Korea"),
+    ("South Korea", "South Korea"),
+    ("Australia", "Australia"),
+])
+def test_normalize_standardises_country_names(country, expected):
+    result = sync.normalize(_raw(Country=[country]), hedged=False, countries=COUNTRIES)
+
+    assert result["country"].tolist() == [expected]
 
 
 def test_fetch_betashares_strips_ticker_suffix_and_remaps_sector(monkeypatch, fake_response):
@@ -106,7 +155,7 @@ def test_fetch_ishares_uses_last_block_and_remaps_country_currency(monkeypatch, 
 
 
 def test_fetch_vanguard_aggregates_duplicates_and_maps_country(monkeypatch, fake_response):
-    monkeypatch.setattr(sync, "sectors", {"Metals & Mining": "Materials"})
+    sectors = {"Metals & Mining": "Materials"}
 
     payload = {"data": {"items": [
         {"ticker": "BHP", "name": "BHP Group", "sectorName": "Metals & Mining",
@@ -116,7 +165,7 @@ def test_fetch_vanguard_aggregates_duplicates_and_maps_country(monkeypatch, fake
     ]}}
 
     monkeypatch.setattr(sync, "_get", lambda url, **kw: fake_response(json_data=payload))
-    df = sync.fetch_holdings_vanguard_aus("VAS", "product-id")
+    df = sync.fetch_holdings_vanguard_aus("VAS", "product-id", sectors)
 
     assert len(df) == 1  # duplicate holdings aggregated
     assert df["Weight (%)"].iloc[0] == pytest.approx(5.0)
@@ -125,7 +174,7 @@ def test_fetch_vanguard_aggregates_duplicates_and_maps_country(monkeypatch, fake
 
 
 def test_fetch_vanguard_falls_back_to_name_when_ticker_missing(monkeypatch, fake_response):
-    monkeypatch.setattr(sync, "sectors", {"Cash": "Cash"})
+    sectors = {"Cash": "Cash"}
 
     payload = {"data": {"items": [
         {"ticker": None, "name": "cash and derivatives", "sectorName": "Cash",
@@ -133,13 +182,13 @@ def test_fetch_vanguard_falls_back_to_name_when_ticker_missing(monkeypatch, fake
     ]}}
 
     monkeypatch.setattr(sync, "_get", lambda url, **kw: fake_response(json_data=payload))
-    df = sync.fetch_holdings_vanguard_aus("VAS", "product-id")
+    df = sync.fetch_holdings_vanguard_aus("VAS", "product-id", sectors)
 
     assert df["Ticker"].iloc[0] == "CASH"
 
 
 def test_fetch_vanguard_warns_about_unmapped_sectors(monkeypatch, fake_response, capsys):
-    monkeypatch.setattr(sync, "sectors", {"Metals & Mining": "Materials"})
+    sectors = {"Metals & Mining": "Materials"}
 
     payload = {"data": {"items": [
         {"ticker": "BHP", "name": "BHP Group", "sectorName": "Metals & Mining",
@@ -149,6 +198,6 @@ def test_fetch_vanguard_warns_about_unmapped_sectors(monkeypatch, fake_response,
     ]}}
 
     monkeypatch.setattr(sync, "_get", lambda url, **kw: fake_response(json_data=payload))
-    sync.fetch_holdings_vanguard_aus("VAS", "product-id")
+    sync.fetch_holdings_vanguard_aus("VAS", "product-id", sectors)
 
     assert "Unmapped sectors for VAS.AX: New Sector" in capsys.readouterr().out

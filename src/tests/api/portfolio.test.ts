@@ -6,19 +6,26 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/portfolio/route";
+import { loadPortfolio } from "@/lib";
 import {
   MOCK_HOLDINGS,
   MOCK_PORTFOLIOS,
   mockQuote
 } from "@/tests/fixtures";
-import type { Position } from "@/types";
+import type { Holding, Json, Position } from "@/types";
 
 
-// Mock DB 
+// Mock DB. Like Postgres, `numeric` weights are strings unless the query casts them
+const { sql } = vi.hoisted(() => ({ sql: vi.fn() }));
+
 vi.mock("@/utils/postgres", () => ({
-  sql: vi.fn((_strings: TemplateStringsArray, ...values: unknown[]) => {
-    const tickers = values[0] as string[];
-    return Promise.resolve(MOCK_HOLDINGS.filter((h) => tickers.includes(h.etf_ticker)));
+  sql: sql.mockImplementation((strings: TemplateStringsArray, tickers: string[]) => {
+    const isCast = strings.join("").includes("weight::float8");
+
+    return Promise.resolve(
+      MOCK_HOLDINGS.filter((h) => tickers.includes(h.etf_ticker))
+        .map((h) => ({ ...h, weight: isCast ? h.weight : String(h.weight) }))
+    );
   }),
 }));
 
@@ -37,20 +44,20 @@ interface ExpectedHolding {
   weight: number;
 }
 
-function buildRequest(portfolio: unknown): Request {
+function buildRequest(portfolio: Json | Position[]): Request {
   return new Request("http://localhost/api/portfolio", {
     method: "POST",
     body: JSON.stringify(portfolio),
   });
 }
 
-async function postPortfolio(portfolio: unknown) {
+async function postPortfolio(portfolio: Json | Position[]) {
   const response = await POST(buildRequest(portfolio));
   const body = await response.json();
   return { status: response.status, body };
 }
 
-function assertTopHoldings(actual: any[], expected: ExpectedHolding[]) {
+function assertTopHoldings(actual: Holding[], expected: ExpectedHolding[]) {
   expect(actual).toHaveLength(expected.length);
 
   expected.forEach((exp, i) => {
@@ -65,6 +72,7 @@ function assertTopHoldings(actual: any[], expected: ExpectedHolding[]) {
 beforeEach(() => {
   quote.mockReset();
   quote.mockImplementation(mockQuote);
+  vi.spyOn(console, "error").mockReset().mockImplementation(() => {});
 });
 
 
@@ -118,9 +126,27 @@ describe("Input Validation", () => {
     ["negative shares", [{ ticker: "VAS.AX", shares: -5 }]],
     ["string shares", [{ ticker: "VAS.AX", shares: "100" }]],
     ["null shares", [{ ticker: "VAS.AX", shares: null }]],
+    ["more shares than the limit", [{ ticker: "VAS.AX", shares: 1_000_000_001 }]],
+    ["shares that would overflow", [{ ticker: "VAS.AX", shares: 1e307 }]],
     ["a null position", [null]],
   ])("rejects a position with %s", async (_label, body) => {
     expect((await postPortfolio(body)).status).toBe(400);
+  });
+
+  it("rejects more than 100 positions", async () => {
+    const portfolio = Array.from({ length: 101 }, () => ({ ticker: "VAS.AX", shares: 1 }));
+
+    expect((await postPortfolio(portfolio)).status).toBe(400);
+  });
+
+  it("returns finite weights for the largest portfolio allowed", async () => {
+    const { status, body } = await postPortfolio(
+      Array.from({ length: 100 }, () => ({ ticker: "VAS.AX", shares: 1_000_000_000 }))
+    );
+    const single = await postPortfolio(MOCK_PORTFOLIOS.p1);
+
+    expect(status).toBe(200);
+    expect(body.top_holdings).toEqual(single.body.top_holdings);
   });
 
   it("merges duplicate tickers by summing their shares", async () => {
@@ -168,13 +194,42 @@ describe("YF & Database Pricing Failures", () => {
     expect(reversed.body.top_holdings).toEqual(baseline.body.top_holdings);
   });
 
-  it("returns a 500 with the message when Yahoo throws", async () => {
-    quote.mockRejectedValueOnce(new Error("Yahoo unavailable"));
+  it("logs Yahoo errors without returning them", async () => {
+    const error = new Error("Yahoo unavailable");
+    quote.mockRejectedValueOnce(error);
 
     const { status, body } = await postPortfolio(MOCK_PORTFOLIOS.p1);
 
     expect(status).toBe(500);
-    expect(body.message).toBe("Yahoo unavailable");
+    expect(body).toEqual({ message: "Something went wrong." });
+    expect(console.error).toHaveBeenCalledWith(error);
+  });
+
+  it("logs database errors without returning them", async () => {
+    const error = new Error("connect ECONNREFUSED db.internal:5432");
+    sql.mockRejectedValueOnce(error);
+
+    const { status, body } = await postPortfolio(MOCK_PORTFOLIOS.p1);
+
+    expect(status).toBe(500);
+    expect(body).toEqual({ message: "Something went wrong." });
+    expect(console.error).toHaveBeenCalledWith(error);
+  });
+
+  it("still reports an unsupported ticker when Yahoo throws", async () => {
+    quote.mockRejectedValueOnce(new Error("Yahoo unavailable"));
+
+    const { status, body } = await postPortfolio([{ ticker: "FAKE.AX", shares: 1 }]);
+
+    expect(status).toBe(400);
+    expect(body.message).toContain("FAKE.AX");
+  });
+
+  it("loads weights as numbers", async () => {
+    const { holdings } = await loadPortfolio(MOCK_PORTFOLIOS.p1);
+
+    expect(holdings.length).toBeGreaterThan(0);
+    expect(holdings.filter((h) => typeof h.weight !== "number")).toEqual([]);
   });
 });
 
@@ -394,7 +449,7 @@ describe("Unit tests for POST /api/portfolio", () => {
 
     const { status, body } = await postPortfolio(portfolio);
 
-    expect(status).toBe(500);
+    expect(status).toBe(400);
     expect(body.message).toContain("FAKE.AX");
   });
 });
