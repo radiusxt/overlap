@@ -32,6 +32,24 @@ const GROUPINGS: [field: string, key: GroupKey][] = [
 ];
 
 
+/* API Requests */
+
+function buildRequest(portfolio: Position[]): Request {
+  return new Request("http://localhost/api/portfolio", {
+    method: "POST",
+    body: JSON.stringify(portfolio),
+  });
+}
+
+
+async function postPortfolio(portfolio: Position[]) {
+  const response = await POST(buildRequest(portfolio));
+  return { status: response.status, body: await response.json() };
+}
+
+
+/* Assertions */
+
 // Same groups (no duplicates, none missing, none extra), matching weights, largest first
 function assertGroups(actual: Group[], expected: Map<string, number>, key: GroupKey) {
   const actualWeights = new Map(actual.map((g) => [g.name, g.weight]));
@@ -47,6 +65,9 @@ function assertGroups(actual: Group[], expected: Map<string, number>, key: Group
   expect(weights, `${key} groups should be sorted largest first`)
     .toEqual([...weights].sort((a, b) => b - a));
 }
+
+
+/* Reference Calculations */
 
 // Independent reference implementation for getting the total contribution of each holding
 // weighted by its total portfolio weight
@@ -72,9 +93,11 @@ function getExpectedContributions({ portfolio, prices, holdings }: PortfolioProp
   );
 }
 
+
 function getExpectedGroups(props: PortfolioProps, key: GroupKey) {
   return sumWeightsBy(getExpectedContributions(props), key);
 }
+
 
 // Independent reference implementation for getting top n holdings
 // Rows are the same holding when both ticker and sector match
@@ -108,9 +131,11 @@ function getExpectedTopHoldings(contributions: Row[], n = 10): Holding[] {
     .slice(0, n);
 }
 
+
 function sumWeights(groups: Group[]): number {
   return groups.reduce((sum, g) => sum + g.weight, 0);
 }
+
 
 function sumWeightsBy(rows: Row[], key: keyof Row): Map<string, number> {
   const totals = new Map<string, number>();
@@ -121,18 +146,6 @@ function sumWeightsBy(rows: Row[], key: keyof Row): Map<string, number> {
   }
 
   return totals;
-}
-
-async function postPortfolio(portfolio: Position[]) {
-  const response = await POST(buildRequest(portfolio));
-  return { status: response.status, body: await response.json() };
-}
-
-function buildRequest(portfolio: Position[]): Request {
-  return new Request("http://localhost/api/portfolio", {
-    method: "POST",
-    body: JSON.stringify(portfolio),
-  });
 }
 
 

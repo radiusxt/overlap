@@ -15,7 +15,7 @@ import {
 import type { Holding, Json, Position } from "@/types";
 
 
-// Mock DB. Like Postgres, `numeric` weights are strings unless the query casts them
+// Mock DB
 const { sql } = vi.hoisted(() => ({ sql: vi.fn() }));
 
 vi.mock("@/utils/postgres", () => ({
@@ -44,6 +44,9 @@ interface ExpectedHolding {
   weight: number;
 }
 
+
+/* API Requests */
+
 function buildRequest(portfolio: Json | Position[]): Request {
   return new Request("http://localhost/api/portfolio", {
     method: "POST",
@@ -56,6 +59,9 @@ async function postPortfolio(portfolio: Json | Position[]) {
   const body = await response.json();
   return { status: response.status, body };
 }
+
+
+/* Assertions */
 
 function assertTopHoldings(actual: Holding[], expected: ExpectedHolding[]) {
   expect(actual).toHaveLength(expected.length);
@@ -205,6 +211,24 @@ describe("YF & Database Pricing Failures", () => {
     expect(console.error).toHaveBeenCalledWith(error);
   });
 
+  it("stops waiting when Yahoo never replies", async () => {
+    const signal = AbortSignal.timeout(10);
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(signal);
+
+    quote.mockImplementationOnce((_symbols, _query, { fetchOptions }) =>
+      new Promise((_resolve, reject) => {
+        fetchOptions.signal.addEventListener("abort", () => reject(fetchOptions.signal.reason));
+      })
+    );
+
+    const { status, body } = await postPortfolio(MOCK_PORTFOLIOS.p1);
+
+    expect(timeout).toHaveBeenCalledWith(10_000);
+    expect(status).toBe(500);
+    expect(body).toEqual({ message: "Something went wrong." });
+    expect(console.error).toHaveBeenCalledWith(signal.reason);
+  });
+
   it("logs database errors without returning them", async () => {
     const error = new Error("connect ECONNREFUSED db.internal:5432");
     sql.mockRejectedValueOnce(error);
@@ -243,43 +267,43 @@ describe("Unit tests for POST /api/portfolio", () => {
     assertTopHoldings(body.top_holdings, [
       {
         holding_ticker: "CBA",
-        weight: 10.0
+        weight: 10.0,
       },
       {
         holding_ticker: "BHP",
-        weight: 8.0
+        weight: 8.0,
       },
       {
         holding_ticker: "CSL",
-        weight: 6.0
+        weight: 6.0,
       },
       {
         holding_ticker: "NAB",
-        weight: 5.0
+        weight: 5.0,
       },
       {
         holding_ticker: "WBC",
-        weight: 4.5
+        weight: 4.5,
       },
       {
         holding_ticker: "ANZ",
-        weight: 4.0
+        weight: 4.0,
       },
       {
         holding_ticker: "WES",
-        weight: 3.5
+        weight: 3.5,
       },
       {
         holding_ticker: "MQG",
-        weight: 3.0
+        weight: 3.0,
       },
       {
         holding_ticker: "TLS",
-        weight: 2.5
+        weight: 2.5,
       },
       {
         holding_ticker: "WOW",
-        weight: 2.0
+        weight: 2.0,
       },
     ]);
   });
@@ -291,43 +315,43 @@ describe("Unit tests for POST /api/portfolio", () => {
     assertTopHoldings(body.top_holdings, [
       {
         holding_ticker: "AAPL",
-        weight: 4.281553
+        weight: 4.281553,
       },
       {
         holding_ticker: "MSFT",
-        weight: 3.975728
+        weight: 3.975728,
       },
       {
         holding_ticker: "CBA",
-        weight: 3.883495
+        weight: 3.883495,
       },
       {
         holding_ticker: "NVDA",
-        weight: 3.669903
+        weight: 3.669903,
       },
       {
         holding_ticker: "BHP",
-        weight: 3.106796
+        weight: 3.106796,
       },
       {
         holding_ticker: "CSL",
-        weight: 2.330097
+        weight: 2.330097,
       },
       {
         holding_ticker: "AMZN",
-        weight: 2.140777
+        weight: 2.140777,
       },
       {
         holding_ticker: "NAB",
-        weight: 1.941748
+        weight: 1.941748,
       },
       {
         holding_ticker: "WBC",
-        weight: 1.747573
+        weight: 1.747573,
       },
       {
         holding_ticker: "ANZ",
-        weight: 1.553398
+        weight: 1.553398,
       },
     ]);
   });
@@ -339,43 +363,43 @@ describe("Unit tests for POST /api/portfolio", () => {
     assertTopHoldings(body.top_holdings, [
       {
         holding_ticker: "AAPL",
-        weight: 4.439024
+        weight: 4.439024,
       },
       {
         holding_ticker: "MSFT",
-        weight: 4.121951
+        weight: 4.121951,
       },
       {
         holding_ticker: "NVDA",
-        weight: 3.804878
+        weight: 3.804878,
       },
       {
         holding_ticker: "CBA",
-        weight: 3.658537
+        weight: 3.658537,
       },
       {
         holding_ticker: "BHP",
-        weight: 2.926829
+        weight: 2.926829,
       },
       {
         holding_ticker: "AMZN",
-        weight: 2.219512
+        weight: 2.219512,
       },
       {
         holding_ticker: "CSL",
-        weight: 2.195122
+        weight: 2.195122,
       },
       {
         holding_ticker: "NAB",
-        weight: 1.829268
+        weight: 1.829268,
       },
       {
         holding_ticker: "WBC",
-        weight: 1.646341
+        weight: 1.646341,
       },
       {
         holding_ticker: "ANZ",
-        weight: 1.463415
+        weight: 1.463415,
       },
     ]);
   });
@@ -387,43 +411,43 @@ describe("Unit tests for POST /api/portfolio", () => {
     assertTopHoldings(body.top_holdings, [
       {
         holding_ticker: "AAPL",
-        weight: 6.264228
+        weight: 6.264228,
       },
       {
         holding_ticker: "MSFT",
-        weight: 5.845528
+        weight: 5.845528,
       },
       {
         holding_ticker: "NVDA",
-        weight: 5.426829
+        weight: 5.426829,
       },
       {
         holding_ticker: "AMZN",
-        weight: 3.333333
+        weight: 3.333333,
       },
       {
         holding_ticker: "META",
-        weight: 2.077236
+        weight: 2.077236,
       },
       {
         holding_ticker: "AVGO",
-        weight: 1.926829
+        weight: 1.926829,
       },
       {
         holding_ticker: "GOOGL",
-        weight: 1.889431
+        weight: 1.889431,
       },
       {
         holding_ticker: "GOOG",
-        weight: 1.695122
+        weight: 1.695122,
       },
       {
         holding_ticker: "CBA",
-        weight: 1.626016
+        weight: 1.626016,
       },
       {
         holding_ticker: "TSLA",
-        weight: 1.524390
+        weight: 1.524390,
       },
     ]);
   });

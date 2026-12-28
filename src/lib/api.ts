@@ -1,6 +1,6 @@
+import YahooFinance from "yahoo-finance2";
 import { Holding, Json, PortfolioProps, Position, Row } from "@/types";
 import { sql } from "@/utils/postgres";
-import YahooFinance from "yahoo-finance2";
 
 
 const yf = new YahooFinance();
@@ -49,7 +49,14 @@ export function getContributions({ portfolio, prices, holdings }: PortfolioProps
 export function getTopHoldings(contributions: Row[], n = 10): Holding[] {
   const merged = new Map<string, Holding>();
 
-  for (const c of contributions) {
+  // Funds can label a stock differently so largest contribution sets its name and country
+  const sorted = [...contributions].sort((a, b) =>
+    b.weight - a.weight ||
+    a.etf_ticker.localeCompare(b.etf_ticker) ||
+    a.holding_name.localeCompare(b.holding_name)
+  );
+
+  for (const c of sorted) {
     const key = `${c.holding_ticker}|${c.sector}`;
     const existing = merged.get(key);
 
@@ -110,7 +117,7 @@ export async function loadPortfolio(portfolio: Position[]): Promise<PortfolioPro
       FROM etf_holdings
       WHERE etf_ticker = ANY(${tickers})
     `,
-    yf.quote(tickers),
+    yf.quote(tickers, {}, { fetchOptions: { signal: AbortSignal.timeout(10_000) } }),
   ]);
 
   if (holdingsResult.status === "rejected") {

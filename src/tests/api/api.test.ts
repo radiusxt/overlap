@@ -80,6 +80,24 @@ describe("getTopHoldings", () => {
     expect(result[0].weight).toBe(7);
   });
 
+  it.each([
+    ["the largest contribution", 4, "RESMED INC", "United States"],
+    ["the first ETF by ticker when weights are equal", 3, "RESMED CDI", "Australia"],
+  ])("takes the name and country from %s, whatever order the rows arrive in", (
+    _label, weight, holding_name, country
+  ) => {
+    const rows = [
+      { ...row("RMD", 3, "A"), holding_name: "RESMED CDI", country: "Australia" },
+      { ...row("RMD", weight, "B"), holding_name: "RESMED INC", country: "United States" },
+    ];
+    const expected = [
+      { holding_ticker: "RMD", holding_name, sector: "S", country, weight: 3 + weight }
+    ];
+
+    expect(getTopHoldings(rows)).toEqual(expected);
+    expect(getTopHoldings([...rows].reverse())).toEqual(expected);
+  });
+
   it("orders equal weights by ticker then sector, whatever order the rows arrive in", () => {
     const rows = [{ ...row("X", 1), sector: "B" }, { ...row("X", 1), sector: "A" }, row("W", 1)];
     const expected = [["W", "S"], ["X", "A"], ["X", "B"]];
