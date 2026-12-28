@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { ApiError, groupBy, loadPortfolio, parse, getContributions, getTopHoldings } from "@/lib";
+import { ClientError, getContributions, getTopHoldings, groupBy, loadPortfolio, parse } from "@/lib";
 
-// Returns different groupings of underlying holdings in a portfolio
+// Returns different grouping types of a portfolio's underlying holdings
 export async function POST(request: Request) {
   try {
     const input = await request.json().catch(() => {
-      throw new ApiError("Request body must be valid JSON.", 400);
+      throw new ClientError("Request body must be valid JSON.", 400);
     });
 
     const contributions = getContributions(await loadPortfolio(parse(input)));
@@ -19,11 +19,11 @@ export async function POST(request: Request) {
     });
 
   } catch (error) {
-    if (error instanceof ApiError) {
+    if (error instanceof ClientError) {
       return NextResponse.json({ message: error.message }, { status: error.status });
     }
 
-    // Database and Yahoo errors can expose internal details, so only log them
+    // Database and YF errors can expose internal details, so only log them
     console.error(error);
     return NextResponse.json({ message: "Something went wrong." }, { status: 500 });
   }

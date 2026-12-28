@@ -1,1 +1,1 @@
-export { ApiError, parse, loadPortfolio, groupBy, getContributions, getTopHoldings } from "@/lib/api";
+export { ClientError, getContributions, getTopHoldings, groupBy, loadPortfolio, parse } from "@/lib/api";

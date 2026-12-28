@@ -80,7 +80,7 @@ The dashboard in `src/app/page.tsx` is still the shadcn template with placeholde
 - `getContributions` returns `Row[]`, one entry per ETF and holding. `getTopHoldings` merges those by ticker and sector into `Holding[]`, because different companies can share a ticker (`SAN` is Santander and Sanofi). Don't add country to the match, as issuers often disagree on it and the same company would be listed twice.
 - Missing or zero prices must throw errors or exceptions. Never default a price to 0, because it silently skews every other weight.
 - Invalid inputs and unsupported ETFs return 400. Pricing and database failures return 500, and tests rely on this.
-- Throw `ApiError` for messages the client should see. Any other error is logged and returned as a generic 500, so database and Yahoo details never leak.
+- Throw `ClientError` for messages the client should see. Any other error is logged and returned as a generic 500, so database and Yahoo details never leak.
 - `parse` limits portfolios to 100 positions and 1 billion shares each, so values can't overflow.
 - Give sorted results a tiebreaker so equal weights keep a stable order.
 

@@ -8,106 +8,17 @@ const MAX_POSITIONS = 100;
 const MAX_SHARES = 1_000_000_000;
 
 
-export class ApiError extends Error {
+/* Error Handling */
+
+// An error message where it's safe to show the client
+export class ClientError extends Error {
   constructor(message: string, readonly status: number) {
     super(message);
   }
 }
 
 
-// Validate raw request JSON and normalise it
-export function parse(input: Json): Position[] {
-  if (!Array.isArray(input) || input.length === 0) {
-    throw new ApiError("Portfolio must contain at least 1 position.", 400);
-  }
-
-  if (input.length > MAX_POSITIONS) {
-    throw new ApiError(`Portfolio can't contain more than ${MAX_POSITIONS} positions.`, 400);
-  }
-
-  const sharesByTicker = new Map<string, number>();
-
-  for (const p of input) {
-    const position = typeof p === "object" && p !== null && !Array.isArray(p) ? p : {};
-    const ticker = typeof position.ticker === "string"
-      ? position.ticker.trim().toUpperCase() : "";
-    const shares = typeof position.shares === "number" ? position.shares : NaN;
-
-    if (!ticker || !Number.isFinite(shares) || shares <= 0 || shares > MAX_SHARES) {
-      throw new ApiError(`Invalid position: ${JSON.stringify(p)}`, 400);
-    }
-
-    // Merge duplicate tickers by summing their shares
-    sharesByTicker.set(ticker, (sharesByTicker.get(ticker) ?? 0) + shares);
-  }
-
-  return [...sharesByTicker].map(([ticker, shares]) => ({ ticker, shares }));
-}
-
-// Fetch ETF holdings and live prices for every ticker in the portfolio
-export async function loadPortfolio(portfolio: Position[]): Promise<PortfolioProps> {
-  const tickers = portfolio.map(p => p.ticker);
-  const prices = new Map<string, number>();
-
-  // Wait for both, so a Yahoo failure can't hide an unsupported ticker
-  const [holdingsResult, quotesResult] = await Promise.allSettled([
-    // `numeric` columns are returned as strings, so cast weight to a number
-    sql<Row[]>`
-      SELECT etf_ticker, holding_ticker, holding_name,
-        sector, country, currency, weight::float8 AS weight
-      FROM etf_holdings
-      WHERE etf_ticker = ANY(${tickers})
-    `,
-    yf.quote(tickers),
-  ]);
-
-  if (holdingsResult.status === "rejected") {
-    throw holdingsResult.reason;
-  }
-
-  const holdings = holdingsResult.value;
-  const covered = new Set(holdings.map(h => h.etf_ticker));
-  const unsupported = tickers.filter(ticker => !covered.has(ticker));
-
-  if (unsupported.length > 0) {
-    throw new ApiError(`Unsupported ETFs: ${unsupported.join(", ")}`, 400);
-  }
-
-  if (quotesResult.status === "rejected") {
-    throw quotesResult.reason;
-  }
-
-  for (const quote of quotesResult.value) {
-    if (quote.regularMarketPrice) {
-      prices.set(quote.symbol, quote.regularMarketPrice);
-    }
-  }
-
-  // If a ticker is missed, fail loudly since it throws off exposure calculations
-  const missing = tickers.filter(ticker => !prices.has(ticker));
-
-  if (missing.length > 0) {
-    throw new ApiError(`No pricing data available for: ${missing.join(", ")}`, 500);
-  }
-
-  return { portfolio, prices, holdings };
-}
-
-// Sum contributions by sector, country or currency and order by largest first
-export function groupBy(
-  contributions: Row[],
-  field: "sector" | "country" | "currency"
-): { name: string; weight: number }[] {
-  const totals = new Map<string, number>();
-
-  for (const contribution of contributions) {
-    const key = contribution[field];
-    totals.set(key, (totals.get(key) ?? 0) + contribution.weight);
-  }
-
-  return [...totals].map(([name, weight]) => ({ name, weight }))
-    .sort((a, b) => b.weight - a.weight || a.name.localeCompare(b.name));
-}
+/* Exposure Calculations */
 
 // Rescale each ETF holding row so its `weight` is its share of the whole portfolio
 export function getContributions({ portfolio, prices, holdings }: PortfolioProps): Row[] {
@@ -132,6 +43,7 @@ export function getContributions({ portfolio, prices, holdings }: PortfolioProps
     weight: ((values.get(h.etf_ticker) ?? 0) / totalValue) * h.weight
   }));
 }
+
 
 // Returns the top n underlying holdings
 export function getTopHoldings(contributions: Row[], n = 10): Holding[] {
@@ -162,4 +74,103 @@ export function getTopHoldings(contributions: Row[], n = 10): Holding[] {
       a.sector.localeCompare(b.sector)
     )
     .slice(0, n);
+}
+
+
+// Sum contributions by sector, country or currency and order by largest first
+export function groupBy(
+  contributions: Row[],
+  field: "sector" | "country" | "currency"
+): { name: string; weight: number }[] {
+  const totals = new Map<string, number>();
+
+  for (const contribution of contributions) {
+    const key = contribution[field];
+    totals.set(key, (totals.get(key) ?? 0) + contribution.weight);
+  }
+
+  return [...totals].map(([name, weight]) => ({ name, weight }))
+    .sort((a, b) => b.weight - a.weight || a.name.localeCompare(b.name));
+}
+
+
+/* Portfolio Validation */
+
+// Fetch ETF holdings and live prices for every ticker in the portfolio
+export async function loadPortfolio(portfolio: Position[]): Promise<PortfolioProps> {
+  const tickers = portfolio.map(p => p.ticker);
+  const prices = new Map<string, number>();
+
+  // Wait for both, so a Yahoo failure can't hide an unsupported ticker
+  const [holdingsResult, quotesResult] = await Promise.allSettled([
+    // `numeric` columns are returned as strings, so cast weight to a number
+    sql<Row[]>`
+      SELECT etf_ticker, holding_ticker, holding_name,
+        sector, country, currency, weight::float8 AS weight
+      FROM etf_holdings
+      WHERE etf_ticker = ANY(${tickers})
+    `,
+    yf.quote(tickers),
+  ]);
+
+  if (holdingsResult.status === "rejected") {
+    throw holdingsResult.reason;
+  }
+
+  const holdings = holdingsResult.value;
+  const covered = new Set(holdings.map(h => h.etf_ticker));
+  const unsupported = tickers.filter(ticker => !covered.has(ticker));
+
+  if (unsupported.length > 0) {
+    throw new ClientError(`Unsupported ETFs: ${unsupported.join(", ")}`, 400);
+  }
+
+  if (quotesResult.status === "rejected") {
+    throw quotesResult.reason;
+  }
+
+  for (const quote of quotesResult.value) {
+    if (quote.regularMarketPrice) {
+      prices.set(quote.symbol, quote.regularMarketPrice);
+    }
+  }
+
+  // If a ticker is missed, fail loudly since it throws off exposure calculations
+  const missing = tickers.filter(ticker => !prices.has(ticker));
+
+  if (missing.length > 0) {
+    throw new ClientError(`No pricing data available for: ${missing.join(", ")}`, 500);
+  }
+
+  return { portfolio, prices, holdings };
+}
+
+
+// Validate raw request JSON and normalise it
+export function parse(input: Json): Position[] {
+  if (!Array.isArray(input) || input.length === 0) {
+    throw new ClientError("Portfolio must contain at least 1 position.", 400);
+  }
+
+  if (input.length > MAX_POSITIONS) {
+    throw new ClientError(`Portfolio can't contain more than ${MAX_POSITIONS} positions.`, 400);
+  }
+
+  const sharesByTicker = new Map<string, number>();
+
+  for (const p of input) {
+    const position = typeof p === "object" && p !== null && !Array.isArray(p) ? p : {};
+    const ticker = typeof position.ticker === "string"
+      ? position.ticker.trim().toUpperCase() : "";
+    const shares = typeof position.shares === "number" ? position.shares : NaN;
+
+    if (!ticker || !Number.isFinite(shares) || shares <= 0 || shares > MAX_SHARES) {
+      throw new ClientError(`Invalid position: ${JSON.stringify(p)}`, 400);
+    }
+
+    // Merge duplicate tickers by summing their shares
+    sharesByTicker.set(ticker, (sharesByTicker.get(ticker) ?? 0) + shares);
+  }
+
+  return [...sharesByTicker].map(([ticker, shares]) => ({ ticker, shares }));
 }

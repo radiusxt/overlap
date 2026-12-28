@@ -55,6 +55,7 @@ const IVV_NDQ_VAS: Position[] = [
   },
 ];
 
+
 export const MOCK_PORTFOLIOS = {
   p1: VAS,
   p2: IVV_VAS,

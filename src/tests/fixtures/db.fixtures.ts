@@ -110,7 +110,7 @@ const SP500: Array<Omit<Row, "etf_ticker" | "currency">> = [
   }
 ];
 
-// IVV.AX and IHVV.AX track the same underlying index, so weights are identical and the only difference is currency.
+// IVV.AX and IHVV.AX track the same underlying index so currency is the only difference.
 const IHVV_HOLDINGS: Row[] = SP500.map((h) => ({
   etf_ticker: "IHVV.AX", ...h, currency: "AUD"
 }));
@@ -395,6 +395,7 @@ const VAS_HOLDINGS: Row[] = [
   }
 ];
 
+
 export const MOCK_HOLDINGS: Row[] = [
   ...IHVV_HOLDINGS,
   ...IVV_HOLDINGS,
@@ -410,7 +411,6 @@ export const MOCK_PRICES: Record<string, number> = {
 };
 
 export async function mockQuote(symbols: string[]) {
-  return symbols
-    .filter((symbol) => symbol in MOCK_PRICES)
+  return symbols.filter((symbol) => symbol in MOCK_PRICES)
     .map((symbol) => ({ symbol, regularMarketPrice: MOCK_PRICES[symbol] }));
 }
