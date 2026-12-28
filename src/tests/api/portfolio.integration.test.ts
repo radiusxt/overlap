@@ -1,12 +1,13 @@
 /**
  * Integration tests for api/portfolio/route.ts
- * 
+ *
  * This tests whether the pipeline from SQL query to
  * ticker matching behave the way the code assumes.
  */
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/portfolio/route";
+import { loadPortfolio } from "@/lib";
 import { MOCK_PORTFOLIOS, MOCK_PRICES, mockQuote } from "@/tests/fixtures";
 import { Holding, PortfolioProps, Position, Row } from "@/types";
 import { sql } from "@/utils/postgres";
@@ -20,6 +21,12 @@ vi.mock("yahoo-finance2", () => ({
 }));
 
 
+const PORTFOLIOS: [name: string, portfolio: Position[]][] = [
+  ["VAS only", MOCK_PORTFOLIOS.p1],
+  ["IVV + VAS", MOCK_PORTFOLIOS.p2],
+  ["IHVV + VAS", MOCK_PORTFOLIOS.p3],
+  ["IVV + NDQ + VAS", MOCK_PORTFOLIOS.p4],
+];
 const PRICES = new Map(Object.entries(MOCK_PRICES));
 const TICKERS = ["IHVV.AX", "IVV.AX", "NDQ.AX", "VAS.AX"];
 type Group = { name: string; weight: number };
@@ -34,16 +41,11 @@ const GROUPINGS: [field: string, key: GroupKey][] = [
 
 /* API Requests */
 
-function buildRequest(portfolio: Position[]): Request {
-  return new Request("http://localhost/api/portfolio", {
+async function postPortfolio(portfolio: Position[]) {
+  const response = await POST(new Request("http://localhost/api/portfolio", {
     method: "POST",
     body: JSON.stringify(portfolio),
-  });
-}
-
-
-async function postPortfolio(portfolio: Position[]) {
-  const response = await POST(buildRequest(portfolio));
+  }));
   return { status: response.status, body: await response.json() };
 }
 
@@ -75,17 +77,17 @@ function getExpectedContributions({ portfolio, prices, holdings }: PortfolioProp
   const values = portfolio.map((position) =>
     position.shares * prices.get(position.ticker)!
   );
-  
+
   const totalValue = values.reduce((sum, value) => sum + value, 0);
- 
+
   if (totalValue === 0) {
     return [];
   }
- 
+
   const portfolioShare = new Map(
     portfolio.map((p, i) => [p.ticker, values[i] / totalValue])
   );
- 
+
   // Only ETFs in the portfolio contribute (the route only queries those)
   return holdings.filter((holding) => portfolioShare.has(holding.etf_ticker)).map((holding) => ({
       ...holding, weight: portfolioShare.get(holding.etf_ticker)! * holding.weight
@@ -178,35 +180,21 @@ afterAll(async () => {
 
 
 describe("Integration tests for POST /api/portfolio", () => {
-  it.each([
-    ["Portfolio 1", MOCK_PORTFOLIOS.p1],
-    ["Portfolio 2", MOCK_PORTFOLIOS.p2],
-    ["Portfolio 3", MOCK_PORTFOLIOS.p3],
-    ["Portfolio 4", MOCK_PORTFOLIOS.p4],
-  ])("%s: matches the reference calculation over live holdings", async (_label, portfolio) => {
-    const response = await POST(buildRequest(portfolio));
-    const body = await response.json();
-
-    expect(response.status).toBe(200);
-
+  it.each(PORTFOLIOS)("%s: matches the reference calculation over live holdings", async (_name, portfolio) => {
+    const { status, body } = await postPortfolio(portfolio);
     const expected = getExpectedTopHoldings(
       getExpectedContributions({ portfolio, prices: PRICES, holdings })
     );
 
-    expect(body.top_holdings).toHaveLength(expected.length);
-
-    expected.forEach((exp, i) => {
-      expect(body.top_holdings[i].holding_ticker, `rank ${i + 1}`).toBe(exp.holding_ticker);
-      expect(body.top_holdings[i].sector, `${exp.holding_ticker} sector`).toBe(exp.sector);
-      expect(body.top_holdings[i].weight, `${exp.holding_ticker} weight`)
-        .toBeCloseTo(exp.weight, 6);
-    });
+    expect(status).toBe(200);
+    expect(body.top_holdings).toEqual(expected.map(({ holding_ticker, sector, weight }) =>
+      expect.objectContaining({ holding_ticker, sector, weight: expect.closeTo(weight, 6) })
+    ));
   });
 
   it("returns a well-formed ranking for live holdings", async () => {
-    const response = await POST(buildRequest(MOCK_PORTFOLIOS.p4));
-    const { top_holdings } = await response.json();
-    const weights: number[] = top_holdings.map((h: { weight: number }) => h.weight);
+    const { body } = await postPortfolio(MOCK_PORTFOLIOS.p4);
+    const weights: number[] = body.top_holdings.map((h: { weight: number }) => h.weight);
 
     expect(weights).toEqual([...weights].sort((a, b) => b - a));
     expect(weights.every((w) => w > 0)).toBe(true);
@@ -224,12 +212,7 @@ describe("Integration tests for POST /api/portfolio", () => {
 
 
 describe.each(GROUPINGS)("Integration tests for %s grouping", (field, key) => {
-  it.each([
-    ["Portfolio 1", MOCK_PORTFOLIOS.p1],
-    ["Portfolio 2", MOCK_PORTFOLIOS.p2],
-    ["Portfolio 3", MOCK_PORTFOLIOS.p3],
-    ["Portfolio 4", MOCK_PORTFOLIOS.p4],
-  ])("%s: matches the reference calculation over live holdings", async (_label, portfolio) => {
+  it.each(PORTFOLIOS)("%s: matches the reference calculation over live holdings", async (_name, portfolio) => {
     const { status, body } = await postPortfolio(portfolio);
 
     expect(status).toBe(200);
@@ -251,8 +234,10 @@ describe.each(GROUPINGS)("Integration tests for %s grouping", (field, key) => {
 
 
 describe("Live data quality for groupings", () => {
-  it("returns weights as numbers", () => {
-    expect(holdings.filter((h) => typeof h.weight !== "number")).toEqual([]);
+  it("loads weights as numbers", async () => {
+    const loaded = await loadPortfolio(MOCK_PORTFOLIOS.p4);
+
+    expect(loaded.holdings.filter((h) => typeof h.weight !== "number")).toEqual([]);
   });
 
   it("returns three-letter currency codes", async () => {

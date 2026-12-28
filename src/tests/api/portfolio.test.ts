@@ -2,16 +2,12 @@
  * Unit tests for api/portfolio/route.ts
  *
  * This tests on whether the math behind the logic is correct on producing exact outputs.
- */ 
+ */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/portfolio/route";
 import { loadPortfolio } from "@/lib";
-import {
-  MOCK_HOLDINGS,
-  MOCK_PORTFOLIOS,
-  mockQuote
-} from "@/tests/fixtures";
+import { MOCK_HOLDINGS, MOCK_PORTFOLIOS, mockQuote } from "@/tests/fixtures";
 import type { Holding, Json, Position } from "@/types";
 
 
@@ -39,37 +35,26 @@ vi.mock("yahoo-finance2", () => ({
 }));
 
 
-interface ExpectedHolding {
-  holding_ticker: string;
-  weight: number;
-}
+type ExpectedHolding = [holding_ticker: string, weight: number];
 
 
 /* API Requests */
 
-function buildRequest(portfolio: Json | Position[]): Request {
-  return new Request("http://localhost/api/portfolio", {
+async function postPortfolio(portfolio: Json | Position[]) {
+  const response = await POST(new Request("http://localhost/api/portfolio", {
     method: "POST",
     body: JSON.stringify(portfolio),
-  });
-}
-
-async function postPortfolio(portfolio: Json | Position[]) {
-  const response = await POST(buildRequest(portfolio));
-  const body = await response.json();
-  return { status: response.status, body };
+  }));
+  return { status: response.status, body: await response.json() };
 }
 
 
 /* Assertions */
 
 function assertTopHoldings(actual: Holding[], expected: ExpectedHolding[]) {
-  expect(actual).toHaveLength(expected.length);
-
-  expected.forEach((exp, i) => {
-    expect(actual[i].holding_ticker, `rank ${i + 1}`).toBe(exp.holding_ticker);
-    expect(actual[i].weight, `${exp.holding_ticker} pct`).toBeCloseTo(exp.weight, 3);
-  });
+  expect(actual).toEqual(expected.map(([holding_ticker, weight]) =>
+    expect.objectContaining({ holding_ticker, weight: expect.closeTo(weight, 3) })
+  ));
 }
 
 
@@ -82,7 +67,37 @@ beforeEach(() => {
 });
 
 
+describe("Data Loading", () => {
+  it("loads weights as numbers", async () => {
+    const { holdings } = await loadPortfolio(MOCK_PORTFOLIOS.p1);
+
+    expect(holdings.length).toBeGreaterThan(0);
+    expect(holdings.filter((h) => typeof h.weight !== "number")).toEqual([]);
+  });
+
+  it("matches quotes to tickers by symbol, not by position", async () => {
+    const baseline = await postPortfolio(MOCK_PORTFOLIOS.p2);
+
+    quote.mockImplementationOnce(async (symbols: string[]) =>
+      (await mockQuote(symbols)).reverse()
+    );
+    const reversed = await postPortfolio(MOCK_PORTFOLIOS.p2);
+
+    expect(reversed.body.top_holdings).toEqual(baseline.body.top_holdings);
+  });
+});
+
+
 describe("Grouping", () => {
+  it("groups country exposure, unaffected by hedging", async () => {
+    const { body } = await postPortfolio(MOCK_PORTFOLIOS.p3);
+
+    expect(body.countries).toEqual([
+      { name: "United States", weight: expect.closeTo(23.6537, 3) },
+      { name: "Australia", weight: expect.closeTo(20.5244, 3) },
+    ]);
+  });
+
   it("groups currency exposure, with hedging removing USD", async () => {
     const unhedged = await postPortfolio(MOCK_PORTFOLIOS.p2);
     expect(unhedged.body.currencies).toEqual([
@@ -135,8 +150,25 @@ describe("Input Validation", () => {
     ["more shares than the limit", [{ ticker: "VAS.AX", shares: 1_000_000_001 }]],
     ["shares that would overflow", [{ ticker: "VAS.AX", shares: 1e307 }]],
     ["a null position", [null]],
-  ])("rejects a position with %s", async (_label, body) => {
-    expect((await postPortfolio(body)).status).toBe(400);
+  ])("rejects a position with %s", async (_label, portfolio) => {
+    const { status, body } = await postPortfolio(portfolio);
+
+    expect(status).toBe(400);
+    expect(body.message).toContain("Invalid position");
+  });
+
+  it("accepts fractional shares", async () => {
+    // Same proportions as the IVV + VAS portfolio, so the exposure should match it
+    const { status, body } = await postPortfolio([
+      { ticker: "IVV.AX", shares: 4.5 },
+      { ticker: "VAS.AX", shares: 2 },
+    ]);
+
+    expect(status).toBe(200);
+    expect(body.currencies).toEqual([
+      { name: "USD", weight: expect.closeTo(22.8146, 3) },
+      { name: "AUD", weight: expect.closeTo(21.7864, 3) },
+    ]);
   });
 
   it("rejects more than 100 positions", async () => {
@@ -157,10 +189,11 @@ describe("Input Validation", () => {
 
   it("merges duplicate tickers by summing their shares", async () => {
     const merged = await postPortfolio([
+      { ticker: "IVV.AX", shares: 200 },
       { ticker: "VAS.AX", shares: 200 },
-      { ticker: "VAS.AX", shares: 300 },
+      { ticker: "IVV.AX", shares: 250 },
     ]);
-    const single = await postPortfolio(MOCK_PORTFOLIOS.p1); // 500 shares
+    const single = await postPortfolio(MOCK_PORTFOLIOS.p2); // 450 IVV and 200 VAS
 
     expect(merged.status).toBe(200);
     expect(merged.body.top_holdings).toEqual(single.body.top_holdings);
@@ -178,26 +211,15 @@ describe("Input Validation", () => {
 
 describe("YF & Database Pricing Failures", () => {
   it.each([
-    ["no quote at all", []],
-    ["a zero price", [{ symbol: "VAS.AX", regularMarketPrice: 0 }]],
+    ["no quotes", []],
+    ["zero prices", MOCK_PORTFOLIOS.p2.map((p) => ({ symbol: p.ticker, regularMarketPrice: 0 }))],
   ])("fails when Yahoo returns %s", async (_label, quotes) => {
     quote.mockResolvedValueOnce(quotes);
 
-    const { status, body } = await postPortfolio(MOCK_PORTFOLIOS.p1);
+    const { status, body } = await postPortfolio(MOCK_PORTFOLIOS.p2);
 
     expect(status).toBe(500);
-    expect(body.message).toContain("VAS.AX");
-  });
-
-  it("matches quotes to tickers by symbol, not by position", async () => {
-    const baseline = await postPortfolio(MOCK_PORTFOLIOS.p2);
-
-    quote.mockImplementationOnce(async (symbols: string[]) =>
-      (await mockQuote(symbols)).reverse()
-    );
-    const reversed = await postPortfolio(MOCK_PORTFOLIOS.p2);
-
-    expect(reversed.body.top_holdings).toEqual(baseline.body.top_holdings);
+    expect(body.message).toBe("No pricing data available for: IVV.AX, VAS.AX");
   });
 
   it("logs Yahoo errors without returning them", async () => {
@@ -248,207 +270,80 @@ describe("YF & Database Pricing Failures", () => {
     expect(status).toBe(400);
     expect(body.message).toContain("FAKE.AX");
   });
-
-  it("loads weights as numbers", async () => {
-    const { holdings } = await loadPortfolio(MOCK_PORTFOLIOS.p1);
-
-    expect(holdings.length).toBeGreaterThan(0);
-    expect(holdings.filter((h) => typeof h.weight !== "number")).toEqual([]);
-  });
 });
 
 
 describe("Unit tests for POST /api/portfolio", () => {
   // The result should match the ETF's underlying exactly
-  it("Portfolio 1", async () => {
+  it("VAS only", async () => {
     const { status, body } = await postPortfolio(MOCK_PORTFOLIOS.p1);
 
     expect(status).toBe(200);
     assertTopHoldings(body.top_holdings, [
-      {
-        holding_ticker: "CBA",
-        weight: 10.0,
-      },
-      {
-        holding_ticker: "BHP",
-        weight: 8.0,
-      },
-      {
-        holding_ticker: "CSL",
-        weight: 6.0,
-      },
-      {
-        holding_ticker: "NAB",
-        weight: 5.0,
-      },
-      {
-        holding_ticker: "WBC",
-        weight: 4.5,
-      },
-      {
-        holding_ticker: "ANZ",
-        weight: 4.0,
-      },
-      {
-        holding_ticker: "WES",
-        weight: 3.5,
-      },
-      {
-        holding_ticker: "MQG",
-        weight: 3.0,
-      },
-      {
-        holding_ticker: "TLS",
-        weight: 2.5,
-      },
-      {
-        holding_ticker: "WOW",
-        weight: 2.0,
-      },
+      ["CBA", 10.0],
+      ["BHP", 8.0],
+      ["CSL", 6.0],
+      ["NAB", 5.0],
+      ["WBC", 4.5],
+      ["ANZ", 4.0],
+      ["WES", 3.5],
+      ["MQG", 3.0],
+      ["TLS", 2.5],
+      ["WOW", 2.0],
     ]);
   });
 
-  it("Portfolio 2", async () => {
+  it("IVV + VAS", async () => {
     const { status, body } = await postPortfolio(MOCK_PORTFOLIOS.p2);
 
     expect(status).toBe(200);
     assertTopHoldings(body.top_holdings, [
-      {
-        holding_ticker: "AAPL",
-        weight: 4.281553,
-      },
-      {
-        holding_ticker: "MSFT",
-        weight: 3.975728,
-      },
-      {
-        holding_ticker: "CBA",
-        weight: 3.883495,
-      },
-      {
-        holding_ticker: "NVDA",
-        weight: 3.669903,
-      },
-      {
-        holding_ticker: "BHP",
-        weight: 3.106796,
-      },
-      {
-        holding_ticker: "CSL",
-        weight: 2.330097,
-      },
-      {
-        holding_ticker: "AMZN",
-        weight: 2.140777,
-      },
-      {
-        holding_ticker: "NAB",
-        weight: 1.941748,
-      },
-      {
-        holding_ticker: "WBC",
-        weight: 1.747573,
-      },
-      {
-        holding_ticker: "ANZ",
-        weight: 1.553398,
-      },
+      ["AAPL", 4.281553],
+      ["MSFT", 3.975728],
+      ["CBA", 3.883495],
+      ["NVDA", 3.669903],
+      ["BHP", 3.106796],
+      ["CSL", 2.330097],
+      ["AMZN", 2.140777],
+      ["NAB", 1.941748],
+      ["WBC", 1.747573],
+      ["ANZ", 1.553398],
     ]);
   });
 
-  it("Portfolio 3", async () => {
+  it("IHVV + VAS", async () => {
     const { status, body } = await postPortfolio(MOCK_PORTFOLIOS.p3);
 
     expect(status).toBe(200);
     assertTopHoldings(body.top_holdings, [
-      {
-        holding_ticker: "AAPL",
-        weight: 4.439024,
-      },
-      {
-        holding_ticker: "MSFT",
-        weight: 4.121951,
-      },
-      {
-        holding_ticker: "NVDA",
-        weight: 3.804878,
-      },
-      {
-        holding_ticker: "CBA",
-        weight: 3.658537,
-      },
-      {
-        holding_ticker: "BHP",
-        weight: 2.926829,
-      },
-      {
-        holding_ticker: "AMZN",
-        weight: 2.219512,
-      },
-      {
-        holding_ticker: "CSL",
-        weight: 2.195122,
-      },
-      {
-        holding_ticker: "NAB",
-        weight: 1.829268,
-      },
-      {
-        holding_ticker: "WBC",
-        weight: 1.646341,
-      },
-      {
-        holding_ticker: "ANZ",
-        weight: 1.463415,
-      },
+      ["AAPL", 4.439024],
+      ["MSFT", 4.121951],
+      ["NVDA", 3.804878],
+      ["CBA", 3.658537],
+      ["BHP", 2.926829],
+      ["AMZN", 2.219512],
+      ["CSL", 2.195122],
+      ["NAB", 1.829268],
+      ["WBC", 1.646341],
+      ["ANZ", 1.463415],
     ]);
   });
 
-  it("Portfolio 4", async () => {
+  it("IVV + NDQ + VAS", async () => {
     const { status, body } = await postPortfolio(MOCK_PORTFOLIOS.p4);
 
     expect(status).toBe(200);
     assertTopHoldings(body.top_holdings, [
-      {
-        holding_ticker: "AAPL",
-        weight: 6.264228,
-      },
-      {
-        holding_ticker: "MSFT",
-        weight: 5.845528,
-      },
-      {
-        holding_ticker: "NVDA",
-        weight: 5.426829,
-      },
-      {
-        holding_ticker: "AMZN",
-        weight: 3.333333,
-      },
-      {
-        holding_ticker: "META",
-        weight: 2.077236,
-      },
-      {
-        holding_ticker: "AVGO",
-        weight: 1.926829,
-      },
-      {
-        holding_ticker: "GOOGL",
-        weight: 1.889431,
-      },
-      {
-        holding_ticker: "GOOG",
-        weight: 1.695122,
-      },
-      {
-        holding_ticker: "CBA",
-        weight: 1.626016,
-      },
-      {
-        holding_ticker: "TSLA",
-        weight: 1.524390,
-      },
+      ["AAPL", 6.264228],
+      ["MSFT", 5.845528],
+      ["NVDA", 5.426829],
+      ["AMZN", 3.333333],
+      ["META", 2.077236],
+      ["AVGO", 1.926829],
+      ["GOOGL", 1.889431],
+      ["GOOG", 1.695122],
+      ["CBA", 1.626016],
+      ["TSLA", 1.524390],
     ]);
   });
 
@@ -465,15 +360,16 @@ describe("Unit tests for POST /api/portfolio", () => {
     expect(new Date(body.timestamp).toISOString()).toBe(body.timestamp);
   });
 
-  it("Portfolio with unsupported ticker", async () => {
+  it("lists every unsupported ticker", async () => {
     const portfolio: Position[] = [
       { ticker: "VAS.AX", shares: 100 },
       { ticker: "FAKE.AX", shares: 50 },
+      { ticker: "NOPE.AX", shares: 50 },
     ];
 
     const { status, body } = await postPortfolio(portfolio);
 
     expect(status).toBe(400);
-    expect(body.message).toContain("FAKE.AX");
+    expect(body.message).toBe("Unsupported ETFs: FAKE.AX, NOPE.AX");
   });
 });

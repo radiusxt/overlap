@@ -77,7 +77,8 @@ The dashboard in `src/app/page.tsx` is still the shadcn template with placeholde
 `parse` → `loadPortfolio` → `getContributions` → `getTopHoldings` / `groupBy`
 
 - Keep it to one route with one SQL query and one batched Yahoo call.
-- `getContributions` returns `Row[]`, one entry per ETF and holding. `getTopHoldings` merges those by ticker and sector into `Holding[]`, because different companies can share a ticker (`SAN` is Santander and Sanofi). Don't add country to the match, as issuers often disagree on it and the same company would be listed twice.
+- `getContributions` returns `Row[]`, one entry per ETF and holding. `getTopHoldings` merges those by ticker and sector into `Holding[]`, because different companies can share a ticker (`SAN` is Santander and Sanofi). Don't add country to the match, as issuers often disagree on it and the same company would be listed twice. A merged holding takes its name and country from its largest contribution.
+- The Yahoo call stops after 10 seconds. Keep that limit, as a stalled request never finishes and blocks later ones too.
 - Missing or zero prices must throw errors or exceptions. Never default a price to 0, because it silently skews every other weight.
 - Invalid inputs and unsupported ETFs return 400. Pricing and database failures return 500, and tests rely on this.
 - Throw `ClientError` for messages the client should see. Any other error is logged and returned as a generic 500, so database and Yahoo details never leak.
@@ -119,7 +120,9 @@ The dashboard in `src/app/page.tsx` is still the shadcn template with placeholde
 ## Testing
 
 - Unit tests use fixed fixtures and hand-calculated values. Integration tests compare live data with a separate reference calculation.
-- **Keep that reference calculation independent.** Don't import `lib/api.ts` functions into it, or a bug would appear on both sides and still pass.
+- Don't import `lib/api.ts` functions into it, or a bug would appear on both sides and still pass. The integration test imports `loadPortfolio` only to check the app's own query.
+- Invalid inputs and unsupported ETFs both return 400, so check the message as well as the status.
+- Use at least two ETFs when testing shares or prices. A single ETF is always 100% of the portfolio, so wrong values still pass.
 - `lib/api.ts` creates its Yahoo client on import, so `vi.mock` factories must not use imported fixtures immediately. Use `vi.hoisted`, or wrap the call: `quote: (symbols) => mockQuote(symbols)`.
 - When changing `etf_holdings`, update the copy of its schema in `conftest.py`.
 - Pushing to `main` runs type checks, Vitest and Pytest. There are no pull request checks, so run the local ones before pushing.

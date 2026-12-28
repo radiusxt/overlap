@@ -101,7 +101,7 @@ export function groupBy(
 }
 
 
-/* Portfolio Validation */
+/* Portfolio Loading and Validation */
 
 // Fetch ETF holdings and live prices for every ticker in the portfolio
 export async function loadPortfolio(portfolio: Position[]): Promise<PortfolioProps> {
@@ -130,9 +130,7 @@ export async function loadPortfolio(portfolio: Position[]): Promise<PortfolioPro
 
   if (unsupported.length > 0) {
     throw new ClientError(`Unsupported ETFs: ${unsupported.join(", ")}`, 400);
-  }
-
-  if (quotesResult.status === "rejected") {
+  } else if (quotesResult.status === "rejected") {
     throw quotesResult.reason;
   }
 
@@ -157,9 +155,7 @@ export async function loadPortfolio(portfolio: Position[]): Promise<PortfolioPro
 export function parse(input: Json): Position[] {
   if (!Array.isArray(input) || input.length === 0) {
     throw new ClientError("Portfolio must contain at least 1 position.", 400);
-  }
-
-  if (input.length > MAX_POSITIONS) {
+  } else if (input.length > MAX_POSITIONS) {
     throw new ClientError(`Portfolio can't contain more than ${MAX_POSITIONS} positions.`, 400);
   }
 
@@ -167,9 +163,9 @@ export function parse(input: Json): Position[] {
 
   for (const p of input) {
     const position = typeof p === "object" && p !== null && !Array.isArray(p) ? p : {};
+    const shares = typeof position.shares === "number" ? position.shares : NaN;
     const ticker = typeof position.ticker === "string"
       ? position.ticker.trim().toUpperCase() : "";
-    const shares = typeof position.shares === "number" ? position.shares : NaN;
 
     if (!ticker || !Number.isFinite(shares) || shares <= 0 || shares > MAX_SHARES) {
       throw new ClientError(`Invalid position: ${JSON.stringify(p)}`, 400);
