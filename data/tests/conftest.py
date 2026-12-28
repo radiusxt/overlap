@@ -10,13 +10,9 @@ import urllib.parse
 
 SAFE_TEST_HOSTS = {"localhost", "127.0.0.1"}
 
-"""
-Refuse to run destructive test SQL against anything but a local/CI
-Postgres. sync.py's load_dotenv(".env.local") only fills in env vars
-that aren't already set so a local `pytest` run with no SUPABASE_DB_URL
-exported first will silently pick up your real Supabase credentials
-from .env.local. This is the backstop for that.
-"""
+
+# Ensures destructive SQL is only run against a local Postgres instance.
+# This is a safety measure to prevent tests from writing to the production database.
 def _assert_safe_test_db(url: str) -> None:
     host = urllib.parse.urlparse(url).hostname
 
@@ -28,6 +24,42 @@ def _assert_safe_test_db(url: str) -> None:
             "export SUPABASE_DB_URL to your test container's URL before "
             "running pytest and don't rely on .env.local."
         )
+
+
+def _format_counts(failed: int, passed: int) -> str:
+    counts = []
+
+    if failed:
+        counts.append(f"❌ **{failed} {'failure' if failed == 1 else 'failures'}**")
+    if passed:
+        counts.append(f"✅ **{passed} {'pass' if passed == 1 else 'passes'}**")
+
+    return " · ".join([*counts, f"{failed + passed} total"])
+
+
+# Add a report to the GitHub Actions summary page. Only for CI.
+def pytest_terminal_summary(terminalreporter):
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+
+    if not path:
+        return
+
+    stats = terminalreporter.stats
+    failed = {r.nodeid for r in stats.get("failed", []) + stats.get("error", [])}
+    passed = {r.nodeid for r in stats.get("passed", [])} - failed
+    failed_files = {nodeid.split("::")[0] for nodeid in failed}
+    passed_files = {nodeid.split("::")[0] for nodeid in passed} - failed_files
+
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(
+            "## Pytest Test Report\n\n### Summary\n\n"
+            f"- **Test Files**: {_format_counts(len(failed_files), len(passed_files))}\n"
+            f"- **Test Results**: {_format_counts(len(failed), len(passed))}\n"
+        )
+
+        if skipped := len(stats.get("skipped", [])):
+            f.write(f"- **Other**: {skipped} {'skip' if skipped == 1 else 'skips'}\n")
+
 
 # Mirrors the real public.etf_holdings schema
 CREATE_TABLE_SQL = """
