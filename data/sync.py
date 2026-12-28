@@ -1,5 +1,5 @@
 """
-This script is run once a day on weekdays to update each ETF's holdings and weights.
+This script is run daily (excl. Sun) to update ETF holdings and weights.
 """
 
 import io

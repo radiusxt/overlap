@@ -6,7 +6,7 @@ Overlap shows what an investment portfolio actually holds. A user enters ETF tic
 
 Two codebases share one Postgres table, `public.etf_holdings`:
 
-- **`data/` (Python):** downloads each ETF's holdings every weekday and upserts them. This is the only writer.
+- **`data/` (Python):** downloads each ETF's holdings from Monday to Saturday and upserts them. This is the only writer.
 - **`src/` (Next.js, TypeScript):** reads holdings, fetches live prices and calculates exposure. It never writes.
 
 **Current Scope:** ASX-listed ETFs from Betashares, iShares AU and Vanguard AU. `data/etfs.json` is the list of supported funds.

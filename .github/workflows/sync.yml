@@ -1,10 +1,7 @@
 name: Database Sync
 
 on:
-  # Triggers on weekdays at 19:16 UTC / 05:16 UTC+10 (BNE)
-  schedule:
-    - cron: "16 19 * * 1-5"
-
+  # Triggered by a cron job in Supabase, Monday to Saturday at 08:00 UTC+10 / 17:00 UTC-4
   # Can be manually triggered for testing purposes or urgent updates
   workflow_dispatch:
 
