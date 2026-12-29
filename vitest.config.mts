@@ -6,5 +6,6 @@ export default defineConfig({
   },
   test: {
     environment: "node",
+    slowTestThreshold: 1000,
   },
 });

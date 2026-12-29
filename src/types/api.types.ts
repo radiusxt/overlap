@@ -20,9 +20,9 @@ export interface Holding {
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json | undefined };
 
 export interface PortfolioProps {
-  portfolio: Position[],
-  prices: Map<string, number>,
-  holdings: Row[],
+  portfolio: Position[];
+  prices: Map<string, number>;
+  holdings: Row[];
 }
 
 export interface Position {

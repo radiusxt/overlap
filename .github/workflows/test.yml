@@ -24,7 +24,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec next typegen
       - run: pnpm exec tsc --noEmit
-      - run: pnpm exec vitest run tests/api
+      - run: pnpm exec vitest run tests/api --reporter=verbose --reporter=github-actions
 
   # DB Tests
   db:

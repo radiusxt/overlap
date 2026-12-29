@@ -28,14 +28,16 @@ const PORTFOLIOS: [name: string, portfolio: Position[]][] = [
   ["IVV + NDQ + VAS", MOCK_PORTFOLIOS.p4],
 ];
 const PRICES = new Map(Object.entries(MOCK_PRICES));
-const TICKERS = ["IHVV.AX", "IVV.AX", "NDQ.AX", "VAS.AX"];
+const TICKERS = Object.keys(MOCK_PRICES);
+
 type GroupKey = "sector" | "country" | "currency";
-let holdings: Row[];
 const GROUPINGS: [field: string, key: GroupKey][] = [
   ["sectors", "sector"],
   ["countries", "country"],
   ["currencies", "currency"],
 ];
+
+let holdings: Row[];
 
 
 /* API Requests */
@@ -78,25 +80,26 @@ function getExpectedContributions({ portfolio, prices, holdings }: PortfolioProp
   );
 
   const totalValue = values.reduce((sum, value) => sum + value, 0);
-
-  if (totalValue === 0) {
-    return [];
-  }
-
   const portfolioShare = new Map(
     portfolio.map((p, i) => [p.ticker, values[i] / totalValue])
   );
 
   // Only ETFs in the portfolio contribute (the route only queries those)
   return holdings.filter((holding) => portfolioShare.has(holding.etf_ticker)).map((holding) => ({
-      ...holding, weight: portfolioShare.get(holding.etf_ticker)! * holding.weight
-    })
-  );
+    ...holding, weight: portfolioShare.get(holding.etf_ticker)! * holding.weight
+  }));
 }
 
 
-function getExpectedGroups(props: PortfolioProps, key: GroupKey) {
-  return sumWeightsBy(getExpectedContributions(props), key);
+// Independent reference implementation for getting the total weight of each group
+function getExpectedGroups(contributions: Row[], key: GroupKey): Map<string, number> {
+  const totals = new Map<string, number>();
+
+  for (const c of contributions) {
+    totals.set(c[key], (totals.get(c[key]) ?? 0) + c.weight);
+  }
+
+  return totals;
 }
 
 
@@ -145,20 +148,8 @@ function getExpectedTopHoldings(contributions: Row[], n = 10): Holding[] {
 }
 
 
-function sumWeights(groups: Group[]): number {
-  return groups.reduce((sum, g) => sum + g.weight, 0);
-}
-
-
-function sumWeightsBy(rows: Row[], key: keyof Row): Map<string, number> {
-  const totals = new Map<string, number>();
-
-  for (const row of rows) {
-    const name = String(row[key]);
-    totals.set(name, (totals.get(name) ?? 0) + row.weight);
-  }
-
-  return totals;
+function sumWeights(items: { weight: number }[]): number {
+  return items.reduce((sum, item) => sum + item.weight, 0);
 }
 
 
@@ -174,9 +165,7 @@ beforeAll(async () => {
 
   // Fail loudly rather than let every test below "pass" against an empty result set
   for (const ticker of TICKERS) {
-    const count = holdings.filter((h) => h.etf_ticker === ticker).length;
-
-    if (count === 0) {
+    if (!holdings.some((h) => h.etf_ticker === ticker)) {
       throw new Error(`
         No live etf_holdings rows found for ${ticker}.
         Check the DB/sync state before trusting this suite.
@@ -208,12 +197,12 @@ describe("Integration tests for POST /api/portfolio", () => {
 
   it("returns a well-formed ranking for live holdings", async () => {
     const { body } = await postPortfolio(MOCK_PORTFOLIOS.p4);
-    const weights: number[] = body.top_holdings.map((h: { weight: number }) => h.weight);
+    const weights: number[] = body.top_holdings.map((h: Holding) => h.weight);
 
     expect(weights).toEqual([...weights].sort((a, b) => b - a));
     expect(weights.every((w) => w > 0)).toBe(true);
     // Shares of the portfolio can't exceed 100%; small tolerance for issuer rounding
-    expect(weights.reduce((sum, w) => sum + w, 0)).toBeLessThanOrEqual(100.5);
+    expect(sumWeights(body.top_holdings)).toBeLessThanOrEqual(100.5);
   });
 
   it("rejects an ETF with no live holdings", async () => {
@@ -228,9 +217,12 @@ describe("Integration tests for POST /api/portfolio", () => {
 describe.each(GROUPINGS)("Integration tests for %s grouping", (field, key) => {
   it.each(PORTFOLIOS)("%s: matches the reference calculation over live holdings", async (_name, portfolio) => {
     const { status, body } = await postPortfolio(portfolio);
+    const expected = getExpectedGroups(
+      getExpectedContributions({ portfolio, prices: PRICES, holdings }), key
+    );
 
     expect(status).toBe(200);
-    assertGroups(body[field], getExpectedGroups({ portfolio, prices: PRICES, holdings }, key), key);
+    assertGroups(body[field], expected, key);
   });
 
   it("returns well-formed groups for live holdings", async () => {
@@ -265,9 +257,7 @@ describe("Live data quality for groupings", () => {
 
   it("returns three-letter currency codes", async () => {
     const { body } = await postPortfolio(MOCK_PORTFOLIOS.p4);
-    const invalid = body.currencies.filter(
-      (c: { name: string }) => !/^[A-Z]{3}$/.test(c.name)
-    );
+    const invalid = body.currencies.filter((c: Group) => !/^[A-Z]{3}$/.test(c.name));
 
     expect(invalid).toEqual([]);
   });

@@ -45,7 +45,7 @@ export function getContributions({ portfolio, prices, holdings }: PortfolioProps
 }
 
 
-// Returns a fund's oldest sync time
+// Returns the oldest sync time across the portfolio's ETFs
 export function getTimestamp(holdings: Row[]): Date {
   return holdings.map(h => h.timestamp).reduce((oldest, t) => t < oldest ? t : oldest);
 }
@@ -53,46 +53,33 @@ export function getTimestamp(holdings: Row[]): Date {
 
 // Returns the top n underlying holdings and how much each ETF contributes to them
 export function getTopHoldings(contributions: Row[], n = 10): Holding[] {
-  const merged = new Map<string, Omit<Holding, "sources">>();
+  // Different companies can share a ticker, so rows must match on sector too
+  const holdings = Map.groupBy(contributions, c => `${c.holding_ticker}|${c.sector}`);
 
-  // Funds can label a stock differently so largest contribution sets its name and country
-  const sorted = [...contributions].sort((a, b) =>
-    b.weight - a.weight ||
-    a.etf_ticker.localeCompare(b.etf_ticker) ||
-    a.holding_name.localeCompare(b.holding_name)
-  );
+  return [...holdings.values()]
+    .map(rows => {
+      // Funds can label a stock differently so largest contribution sets its name and country
+      const [largest] = rows.sort((a, b) =>
+        b.weight - a.weight ||
+        a.etf_ticker.localeCompare(b.etf_ticker) ||
+        a.holding_name.localeCompare(b.holding_name)
+      );
 
-  for (const c of sorted) {
-    const key = `${c.holding_ticker}|${c.sector}`;
-    const existing = merged.get(key);
-
-    if (existing) {
-      existing.weight += c.weight;
-
-    } else {
-      merged.set(key, {
-        holding_ticker: c.holding_ticker,
-        holding_name: c.holding_name,
-        sector: c.sector,
-        country: c.country,
-        weight: c.weight,
-      });
-    }
-  }
-
-  return [...merged.values()]
+      return {
+        holding_ticker: largest.holding_ticker,
+        holding_name: largest.holding_name,
+        sector: largest.sector,
+        country: largest.country,
+        weight: rows.reduce((sum, row) => sum + row.weight, 0),
+        sources: groupBy(rows, "etf_ticker"),
+      };
+    })
     .sort((a, b) =>
       b.weight - a.weight ||
       a.holding_ticker.localeCompare(b.holding_ticker) ||
       a.sector.localeCompare(b.sector)
     )
-    .slice(0, n)
-    .map(h => ({
-      ...h,
-      sources: groupBy(contributions.filter(c =>
-        c.holding_ticker === h.holding_ticker && c.sector === h.sector
-      ), "etf_ticker"),
-    }));
+    .slice(0, n);
 }
 
 
