@@ -2,12 +2,18 @@
  * Type Declarations
  */
 
+export interface Group {
+  name: string;
+  weight: number;
+}
+
 export interface Holding {
   holding_ticker: string;
   holding_name: string;
   sector: string;
   country: string;
   weight: number;
+  sources: Group[];
 }
 
 // Any value that JSON.parse can return for request bodies that haven't been validated
@@ -32,4 +38,5 @@ export interface Row {
   country: string;
   currency: string;
   weight: number;
+  timestamp: Date;
 }

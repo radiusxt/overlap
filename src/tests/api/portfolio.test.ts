@@ -347,7 +347,7 @@ describe("Unit tests for POST /api/portfolio", () => {
     ]);
   });
 
-  it("returns full holding details and a timestamp", async () => {
+  it("returns full holding details", async () => {
     const { body } = await postPortfolio(MOCK_PORTFOLIOS.p1);
 
     expect(body.top_holdings[0]).toEqual({
@@ -356,8 +356,29 @@ describe("Unit tests for POST /api/portfolio", () => {
       sector: "Financials",
       country: "Australia",
       weight: expect.closeTo(10.0, 3),
+      sources: [{ name: "VAS.AX", weight: expect.closeTo(10.0, 3) }],
     });
-    expect(new Date(body.timestamp).toISOString()).toBe(body.timestamp);
+  });
+
+  it("shows how much each ETF contributes to a holding", async () => {
+    const { body } = await postPortfolio(MOCK_PORTFOLIOS.p4);
+
+    // IVV is 35,000 / 61,500 of the portfolio at 7% AAPL, and NDQ is 16,500 / 61,500 at 8.5%
+    expect(body.top_holdings[0]).toMatchObject({
+      holding_ticker: "AAPL",
+      sources: [
+        { name: "IVV.AX", weight: expect.closeTo(3.983740, 3) },
+        { name: "NDQ.AX", weight: expect.closeTo(2.280488, 3) },
+      ],
+    });
+  });
+
+  it("returns the sync time of the portfolio's oldest ETF", async () => {
+    const withNdq = await postPortfolio(MOCK_PORTFOLIOS.p4);
+    const withoutNdq = await postPortfolio(MOCK_PORTFOLIOS.p2);
+
+    expect(withNdq.body.timestamp).toBe("2026-01-07T22:02:00.000Z");
+    expect(withoutNdq.body.timestamp).toBe("2026-01-10T22:01:00.000Z");
   });
 
   it("lists every unsupported ticker", async () => {

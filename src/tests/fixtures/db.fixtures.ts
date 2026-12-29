@@ -2,7 +2,7 @@
 
 import type { Row } from "@/types";
 
-const SP500: Array<Omit<Row, "etf_ticker" | "currency">> = [
+const SP500: Array<Omit<Row, "etf_ticker" | "currency" | "timestamp">> = [
   {
     holding_ticker: "AAPL",
     holding_name: "Apple Inc",
@@ -111,15 +111,15 @@ const SP500: Array<Omit<Row, "etf_ticker" | "currency">> = [
 ];
 
 // IVV.AX and IHVV.AX track the same underlying index so currency is the only difference.
-const IHVV_HOLDINGS: Row[] = SP500.map((h) => ({
+const IHVV_HOLDINGS: Omit<Row, "timestamp">[] = SP500.map((h) => ({
   etf_ticker: "IHVV.AX", ...h, currency: "AUD"
 }));
 
-const IVV_HOLDINGS: Row[] = SP500.map((h) => ({
+const IVV_HOLDINGS: Omit<Row, "timestamp">[] = SP500.map((h) => ({
   etf_ticker: "IVV.AX", ...h, currency: "USD"
 }));
 
-const NDQ_HOLDINGS: Row[] = [
+const NDQ_HOLDINGS: Omit<Row, "timestamp">[] = [
   {
     etf_ticker: "NDQ.AX",
     holding_ticker: "AAPL",
@@ -257,7 +257,7 @@ const NDQ_HOLDINGS: Row[] = [
   }
 ];
 
-const VAS_HOLDINGS: Row[] = [
+const VAS_HOLDINGS: Omit<Row, "timestamp">[] = [
   {
     etf_ticker: "VAS.AX",
     holding_ticker: "CBA",
@@ -396,12 +396,19 @@ const VAS_HOLDINGS: Row[] = [
 ];
 
 
+const MOCK_TIMESTAMPS: Record<string, string> = {
+  "IHVV.AX": "2026-01-10T22:00:00.000Z",
+  "IVV.AX": "2026-01-10T22:01:00.000Z",
+  "NDQ.AX": "2026-01-07T22:02:00.000Z",
+  "VAS.AX": "2026-01-10T22:03:00.000Z",
+};
+
 export const MOCK_HOLDINGS: Row[] = [
   ...IHVV_HOLDINGS,
   ...IVV_HOLDINGS,
   ...NDQ_HOLDINGS,
   ...VAS_HOLDINGS,
-];
+].map((h) => ({ ...h, timestamp: new Date(MOCK_TIMESTAMPS[h.etf_ticker]) }));
 
 export const MOCK_PRICES: Record<string, number> = {
   "IHVV.AX": 65,

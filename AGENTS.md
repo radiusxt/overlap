@@ -72,12 +72,13 @@ The dashboard in `src/app/page.tsx` is still the shadcn template with placeholde
 
 ## API
 
-`POST /api/portfolio` takes `[{ "ticker": "VAS.AX", "shares": 100 }]` and returns `top_holdings`, `sectors`, `countries`, `currencies` and `timestamp`.
+`POST /api/portfolio` takes `[{ "ticker": "VAS.AX", "shares": 100 }]` and returns `top_holdings`, `sectors`, `countries`, `currencies` and `timestamp`. Each top holding has `sources`, which splits its weight by ETF.
 
 `parse` → `loadPortfolio` → `getContributions` → `getTopHoldings` / `groupBy`
 
 - Keep it to one route with one SQL query and one batched Yahoo call.
 - `getContributions` returns `Row[]`, one entry per ETF and holding. `getTopHoldings` merges those by ticker and sector into `Holding[]`, because different companies can share a ticker (`SAN` is Santander and Sanofi). Don't add country to the match, as issuers often disagree on it and the same company would be listed twice. A merged holding takes its name and country from its largest contribution.
+- `timestamp` is the oldest sync time of the ETFs in the portfolio, not the time of the request. A fund that fails to sync keeps its old rows, so this shows when data is stale.
 - The Yahoo call stops after 10 seconds. Keep that limit, as a stalled request never finishes and blocks later ones too.
 - Missing or zero prices must throw errors or exceptions. Never default a price to 0, because it silently skews every other weight.
 - Invalid inputs and unsupported ETFs return 400. Pricing and database failures return 500, and tests rely on this.

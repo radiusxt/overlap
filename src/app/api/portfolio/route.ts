@@ -1,5 +1,13 @@
 import { NextResponse } from "next/server";
-import { ClientError, getContributions, getTopHoldings, groupBy, loadPortfolio, parse } from "@/lib";
+import {
+  ClientError,
+  getContributions,
+  getTimestamp,
+  getTopHoldings,
+  groupBy,
+  loadPortfolio,
+  parse,
+} from "@/lib";
 
 // Returns different grouping types of a portfolio's underlying holdings
 export async function POST(request: Request) {
@@ -8,14 +16,15 @@ export async function POST(request: Request) {
       throw new ClientError("Request body must be valid JSON.", 400);
     });
 
-    const contributions = getContributions(await loadPortfolio(parse(input)));
+    const data = await loadPortfolio(parse(input));
+    const contributions = getContributions(data);
 
     return NextResponse.json({
       top_holdings: getTopHoldings(contributions),
       sectors: groupBy(contributions, "sector"),
       countries: groupBy(contributions, "country"),
       currencies: groupBy(contributions, "currency"),
-      timestamp: new Date().toISOString(),
+      timestamp: getTimestamp(data.holdings),
     });
 
   } catch (error) {

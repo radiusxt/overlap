@@ -5,14 +5,14 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { getContributions, getTopHoldings, groupBy } from "@/lib/api";
+import { getContributions, getTimestamp, getTopHoldings, groupBy } from "@/lib/api";
 import type { Row } from "@/types";
 
 
 // A holding with placeholder details, so each test only sets the fields it cares about
 const row = (holding_ticker: string, weight: number, details: Partial<Row> = {}): Row => ({
   etf_ticker: "A", holding_ticker, holding_name: holding_ticker,
-  sector: "S", country: "C", currency: "AUD", weight, ...details,
+  sector: "S", country: "C", currency: "AUD", weight, timestamp: new Date(0), ...details,
 });
 
 
@@ -43,6 +43,18 @@ describe("getContributions", () => {
 });
 
 
+describe("getTimestamp", () => {
+  it("returns the oldest sync time, whatever order the rows arrive in", () => {
+    const [oldest, middle, newest] = ["2026-01-01", "2026-01-02", "2026-01-03"].map(day =>
+      row("X", 1, { timestamp: new Date(day) })
+    );
+
+    expect(getTimestamp([middle, oldest, newest])).toEqual(oldest.timestamp);
+    expect(getTimestamp([newest, oldest, middle])).toEqual(oldest.timestamp);
+  });
+});
+
+
 describe("getTopHoldings", () => {
   const rows = [row("Z", 3), row("X", 5), row("Y", 4)];
 
@@ -60,6 +72,17 @@ describe("getTopHoldings", () => {
     expect(result[0].weight).toBe(7);
   });
 
+  it("splits a holding's weight by ETF, largest first", () => {
+    const [holding] = getTopHoldings([
+      row("X", 3), row("X", 4, { etf_ticker: "B" }), row("Y", 5, { etf_ticker: "C" }),
+      row("X", 2, { holding_name: "X CDI" }),
+    ]);
+
+    // A lists X twice, so its rows are combined. C doesn't hold X.
+    expect(holding.weight).toBe(9);
+    expect(holding.sources).toEqual([{ name: "A", weight: 5 }, { name: "B", weight: 4 }]);
+  });
+
   it("returns an empty list for no rows", () => {
     expect(getTopHoldings([])).toEqual([]);
   });
@@ -71,6 +94,9 @@ describe("getTopHoldings", () => {
     ]);
 
     expect(result.map(h => h.holding_name)).toEqual(["BANCO SANTANDER", "SANOFI SA"]);
+    expect(result.map(h => h.sources)).toEqual([
+      [{ name: "A", weight: 0.43 }], [{ name: "A", weight: 0.3 }]
+    ]);
   });
 
   // The first row of each pair should set the name and country
@@ -85,13 +111,13 @@ describe("getTopHoldings", () => {
     ["the first name when one ETF lists it twice",
       row("RMD", 3, CDI), row("RMD", 3, INC)],
   ])("merges a company labelled differently, using %s", (_label, first, second) => {
-    const expected = [{
+    const expected = [expect.objectContaining({
       holding_ticker: "RMD",
       holding_name: first.holding_name,
       sector: "S",
       country: first.country,
       weight: first.weight + second.weight,
-    }];
+    })];
 
     expect(getTopHoldings([first, second])).toEqual(expected);
     expect(getTopHoldings([second, first])).toEqual(expected);

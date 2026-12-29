@@ -1,1 +1,9 @@
-export { ClientError, getContributions, getTopHoldings, groupBy, loadPortfolio, parse } from "@/lib/api";
+export {
+  ClientError,
+  getContributions,
+  getTimestamp,
+  getTopHoldings,
+  groupBy,
+  loadPortfolio,
+  parse,
+} from "@/lib/api";

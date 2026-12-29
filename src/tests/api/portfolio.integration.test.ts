@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/portfolio/route";
 import { loadPortfolio } from "@/lib";
 import { MOCK_PORTFOLIOS, MOCK_PRICES, mockQuote } from "@/tests/fixtures";
-import { Holding, PortfolioProps, Position, Row } from "@/types";
+import { Group, Holding, PortfolioProps, Position, Row } from "@/types";
 import { sql } from "@/utils/postgres";
 
 
@@ -29,7 +29,6 @@ const PORTFOLIOS: [name: string, portfolio: Position[]][] = [
 ];
 const PRICES = new Map(Object.entries(MOCK_PRICES));
 const TICKERS = ["IHVV.AX", "IVV.AX", "NDQ.AX", "VAS.AX"];
-type Group = { name: string; weight: number };
 type GroupKey = "sector" | "country" | "currency";
 let holdings: Row[];
 const GROUPINGS: [field: string, key: GroupKey][] = [
@@ -112,7 +111,14 @@ function getExpectedTopHoldings(contributions: Row[], n = 10): Holding[] {
     );
 
     if (existing) {
+      const source = existing.sources.find((s) => s.name === c.etf_ticker);
       existing.weight += c.weight;
+
+      if (source) {
+        source.weight += c.weight;
+      } else {
+        existing.sources.push({ name: c.etf_ticker, weight: c.weight });
+      }
     } else {
       aggregated.push({
         holding_ticker: c.holding_ticker,
@@ -120,9 +126,14 @@ function getExpectedTopHoldings(contributions: Row[], n = 10): Holding[] {
         sector: c.sector,
         country: c.country,
         weight: c.weight,
+        sources: [{ name: c.etf_ticker, weight: c.weight }],
       });
     }
   }
+
+  aggregated.forEach((h) =>
+    h.sources.sort((a, b) => b.weight - a.weight || a.name.localeCompare(b.name))
+  );
 
   return aggregated
     .sort((a, b) =>
@@ -156,7 +167,7 @@ function sumWeightsBy(rows: Row[], key: keyof Row): Map<string, number> {
 beforeAll(async () => {
   holdings = await sql<Row[]>`
     SELECT etf_ticker, holding_ticker, holding_name,
-      sector, country, currency, weight::float8 AS weight
+      sector, country, currency, weight::float8 AS weight, "timestamp"
     FROM etf_holdings
     WHERE etf_ticker = ANY(${TICKERS})
   `;
@@ -187,8 +198,11 @@ describe("Integration tests for POST /api/portfolio", () => {
     );
 
     expect(status).toBe(200);
-    expect(body.top_holdings).toEqual(expected.map(({ holding_ticker, sector, weight }) =>
-      expect.objectContaining({ holding_ticker, sector, weight: expect.closeTo(weight, 6) })
+    expect(body.top_holdings).toEqual(expected.map(({ holding_ticker, sector, weight, sources }) =>
+      expect.objectContaining({
+        holding_ticker, sector, weight: expect.closeTo(weight, 6),
+        sources: sources.map((s) => ({ name: s.name, weight: expect.closeTo(s.weight, 6) })),
+      })
     ));
   });
 
@@ -234,6 +248,15 @@ describe.each(GROUPINGS)("Integration tests for %s grouping", (field, key) => {
 
 
 describe("Live data quality for groupings", () => {
+  it("returns the sync time of the portfolio's oldest ETF", async () => {
+    const tickers = MOCK_PORTFOLIOS.p4.map((p) => p.ticker);
+    const { body } = await postPortfolio(MOCK_PORTFOLIOS.p4);
+    const times = holdings.filter((h) => tickers.includes(h.etf_ticker))
+      .map((h) => h.timestamp.getTime()).sort((a, b) => a - b);
+
+    expect(body.timestamp).toBe(new Date(times[0]).toISOString());
+  });
+
   it("loads weights as numbers", async () => {
     const loaded = await loadPortfolio(MOCK_PORTFOLIOS.p4);
 

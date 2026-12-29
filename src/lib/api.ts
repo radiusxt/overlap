@@ -1,5 +1,5 @@
 import YahooFinance from "yahoo-finance2";
-import { Holding, Json, PortfolioProps, Position, Row } from "@/types";
+import { Group, Holding, Json, PortfolioProps, Position, Row } from "@/types";
 import { sql } from "@/utils/postgres";
 
 
@@ -45,9 +45,15 @@ export function getContributions({ portfolio, prices, holdings }: PortfolioProps
 }
 
 
-// Returns the top n underlying holdings
+// Returns a fund's oldest sync time
+export function getTimestamp(holdings: Row[]): Date {
+  return holdings.map(h => h.timestamp).reduce((oldest, t) => t < oldest ? t : oldest);
+}
+
+
+// Returns the top n underlying holdings and how much each ETF contributes to them
 export function getTopHoldings(contributions: Row[], n = 10): Holding[] {
-  const merged = new Map<string, Holding>();
+  const merged = new Map<string, Omit<Holding, "sources">>();
 
   // Funds can label a stock differently so largest contribution sets its name and country
   const sorted = [...contributions].sort((a, b) =>
@@ -80,15 +86,21 @@ export function getTopHoldings(contributions: Row[], n = 10): Holding[] {
       a.holding_ticker.localeCompare(b.holding_ticker) ||
       a.sector.localeCompare(b.sector)
     )
-    .slice(0, n);
+    .slice(0, n)
+    .map(h => ({
+      ...h,
+      sources: groupBy(contributions.filter(c =>
+        c.holding_ticker === h.holding_ticker && c.sector === h.sector
+      ), "etf_ticker"),
+    }));
 }
 
 
-// Sum contributions by sector, country or currency and order by largest first
+// Sum contributions by sector, country, currency or ETF and order by largest first
 export function groupBy(
   contributions: Row[],
-  field: "sector" | "country" | "currency"
-): { name: string; weight: number }[] {
+  field: "sector" | "country" | "currency" | "etf_ticker"
+): Group[] {
   const totals = new Map<string, number>();
 
   for (const contribution of contributions) {
@@ -113,7 +125,7 @@ export async function loadPortfolio(portfolio: Position[]): Promise<PortfolioPro
     // `numeric` columns are returned as strings, so cast weight to a number
     sql<Row[]>`
       SELECT etf_ticker, holding_ticker, holding_name,
-        sector, country, currency, weight::float8 AS weight
+        sector, country, currency, weight::float8 AS weight, "timestamp"
       FROM etf_holdings
       WHERE etf_ticker = ANY(${tickers})
     `,
