@@ -9,6 +9,7 @@ jobs:
   # API Tests
   api:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     env:
       # Pings production database with read-only permissions
@@ -29,6 +30,7 @@ jobs:
   # DB Tests
   db:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
  
     services:
       postgres:
